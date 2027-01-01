@@ -63,7 +63,7 @@ function finishTexture(canvas, { srgb = false, repeat = 1, aniso = 4 } = {}) {
  * Fur texture set: albedo (map), height (bumpMap), roughness (roughnessMap).
  * Fur strands are stretched along V so they read as combed fur on spheres and limbs.
  */
-export function makeFurTextureSet({ base = [112, 98, 86], dark = [50, 42, 37], light = [168, 150, 130], seed = 1, size = 512 }) {
+export function makeFurTextureSet({ base = [112, 98, 86], dark = [50, 42, 37], light = [168, 150, 130], seed = 1, size = 512, repeat = 2.2 }) {
   const c = makeCanvas(size, size);
   const hc = makeCanvas(size, size);
   const rc = makeCanvas(size, size);
@@ -112,9 +112,9 @@ export function makeFurTextureSet({ base = [112, 98, 86], dark = [50, 42, 37], l
   hctx.putImageData(himg, 0, 0);
   rctx.putImageData(rimg, 0, 0);
   return {
-    map: finishTexture(c, { srgb: true }),
-    bump: finishTexture(hc),
-    rough: finishTexture(rc),
+    map: finishTexture(c, { srgb: true, repeat }),
+    bump: finishTexture(hc, { repeat }),
+    rough: finishTexture(rc, { repeat }),
   };
 }
 

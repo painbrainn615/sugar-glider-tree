@@ -14,7 +14,36 @@ export class AudioFX {
     this.sprintOn = false;
     this.lastClimb = 0;
     this.lastImpact = 0;
-    this.volume = 0.6;
+    this.volume = 0.7;
+    // user volumes (0..1), applied live by setVolumes() from the settings menu
+    this.volumes = { master: 0.7, music: 0.5, sfx: 0.8 };
+    this.outGain = null;
+    this.musicGain = null;
+    this.musicNodes = null;
+  }
+
+  /** Live volume control (0..1 each). Safe before unlock. */
+  setVolumes(v) {
+    if (!v) return;
+    if (v.master !== undefined) this.volumes.master = Math.max(0, Math.min(1, +v.master || 0));
+    if (v.music !== undefined) this.volumes.music = Math.max(0, Math.min(1, +v.music || 0));
+    if (v.sfx !== undefined) this.volumes.sfx = Math.max(0, Math.min(1, +v.sfx || 0));
+    this.volume = this.volumes.master;
+    this._applyVolumes();
+  }
+
+  _applyVolumes() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const set = (g, value) => {
+      if (!g) return;
+      g.gain.cancelScheduledValues(t);
+      g.gain.setTargetAtTime(value, t, 0.04);
+    };
+    set(this.outGain, this.volumes.master);
+    set(this.master, this.volumes.sfx);
+    set(this.musicGain, this.volumes.music * 0.55);
   }
 
   unlock() {
@@ -29,17 +58,27 @@ export class AudioFX {
     try {
       const ctx = new AC();
       this.ctx = ctx;
-      const master = ctx.createGain();
-      master.gain.value = this.volume;
+      // master -> compressor -> speakers; sfx and music are separate buses
+      const outGain = ctx.createGain();
+      outGain.gain.value = this.volumes.master;
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -16;
       comp.knee.value = 22;
       comp.ratio.value = 5;
       comp.attack.value = 0.003;
       comp.release.value = 0.18;
-      master.connect(comp);
+      outGain.connect(comp);
       comp.connect(ctx.destination);
+      this.outGain = outGain;
+      const master = ctx.createGain();
+      master.gain.value = this.volumes.sfx;
+      master.connect(outGain);
       this.master = master;
+      const musicGain = ctx.createGain();
+      musicGain.gain.value = this.volumes.music * 0.55;
+      musicGain.connect(outGain);
+      this.musicGain = musicGain;
+      this._startMusic();
 
       // shared white noise buffer
       const len = Math.floor(ctx.sampleRate * 1.2);
@@ -67,6 +106,49 @@ export class AudioFX {
       if (ctx.state === 'suspended') ctx.resume();
     } catch (e) {
       this.ctx = null;
+    }
+  }
+
+  // ------------------------------------------------------------------ soft forest pad (music bus)
+  _startMusic() {
+    const ctx = this.ctx;
+    if (!ctx || this.musicNodes) return;
+    try {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 620;
+      filter.Q.value = 0.4;
+      const pad = ctx.createGain();
+      pad.gain.value = 0.16;
+      filter.connect(pad);
+      pad.connect(this.musicGain);
+      // A minor-ish drone: A2, E3, A3, C4 with slow detune drift
+      const notes = [[110.0, 'sine', 0.5], [164.81, 'sine', 0.34], [220.0, 'triangle', 0.18], [261.63, 'sine', 0.12]];
+      const oscs = [];
+      for (const [f, type, g] of notes) {
+        const o = ctx.createOscillator();
+        o.type = type;
+        o.frequency.value = f;
+        o.detune.value = (Math.random() - 0.5) * 8;
+        const og = ctx.createGain();
+        og.gain.value = g;
+        o.connect(og);
+        og.connect(filter);
+        o.start();
+        oscs.push(o);
+      }
+      // slow swell so the pad breathes
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.07;
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.value = 0.05;
+      lfo.connect(lfoGain);
+      lfoGain.connect(pad.gain);
+      lfo.start();
+      this.musicNodes = { filter, pad, oscs, lfo };
+    } catch (e) {
+      this.musicNodes = null;
     }
   }
 

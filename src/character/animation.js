@@ -1,17 +1,18 @@
 /**
- * Agent B - procedural animation for the sugar glider.
+ * Procedural animation for the sugar glider (polish round).
  *
  * SugarGliderAnimator.update(dt, state) poses the rig only. It never moves
  * character.root.position (the PlayerController owns movement).
  *
  * state (from the player controller):
  *   { mode, speed, grounded, gliding, climbing, sprinting, sprintBlend,
- *     aiming, shooting, hurt, dead, vy, yaw }
+ *     aiming, shooting, reloading, hurt, dead, vy, yaw }
  * Optional extras: state.shotCount (incremented by CombatSystem on every shot),
- * state.climbSpeed, state.mantling. All are optional and guarded.
+ * state.climbSpeed, state.mantling, state.reloading. All are optional and guarded.
  */
 import { clamp, damp, lerp } from '../core/util.js';
 import { poseIdle, poseWalk, poseSprint, poseJump, poseFall, poseGlide, poseClimb, poseDead } from './poses.js';
+import { EAR_REST } from './model.js';
 
 const KEYS = [
   'hips_y', 'hips_z', 'hips_rx', 'hips_ry', 'hips_rz',
@@ -57,6 +58,8 @@ export class SugarGliderAnimator {
     this._t = makePose();
     this._acc = new Float32Array(N_KEYS);
     this._out = new Float32Array(N_KEYS);
+    this._idx = {};
+    for (let i = 0; i < N_KEYS; i++) this._idx[KEYS[i]] = i;
 
     // overlay timers / springs
     this.flinch = 0;
@@ -66,8 +69,10 @@ export class SugarGliderAnimator {
     this.recoilVel = 0;
     this.aimHold = 0;
     this.smgBlend = 0;
+    this.reloadBlend = 0;
     this.blinkTimer = 2.2;
     this.blinkT = 0;
+    this.blink = 1;
 
     // edge detection
     this.prevHurt = false;
@@ -83,7 +88,7 @@ export class SugarGliderAnimator {
     this._apply(0, 0);
   }
 
-  /** Trigger a recoil kick (also triggered automatically by Shooting state). */
+  /** Trigger a recoil kick (also triggered automatically by shooting state). */
   kick(strength = 1) {
     this.recoilVel += 16 * strength;
   }
@@ -156,20 +161,28 @@ export class SugarGliderAnimator {
     this.mantle = Math.max(0, this.mantle - dt / 0.55);
     this.respawn = Math.max(0, this.respawn - dt / 0.4);
 
+    // reload blend (combat tells main.js, main forwards state.reloading)
+    const reloading = !!state.reloading && !dead;
+    this.reloadBlend = damp(this.reloadBlend, reloading ? 1 : 0, reloading ? 14 : 9, dt);
+
     // recoil spring
     this.recoilVel += (-this.recoil * 220 - this.recoilVel * 24) * dt;
     this.recoil += this.recoilVel * dt;
     if (this.recoil > 2.2) this.recoil = 2.2;
 
-    // blink
+    // blink: quick close, short hold, easy open
     this.blinkTimer -= dt;
-    if (this.blinkT > 0) this.blinkT = Math.max(0, this.blinkT - dt);
-    else if (this.blinkTimer <= 0) {
-      this.blinkT = 0.15;
+    if (this.blinkT > 0) {
+      this.blinkT = Math.max(0, this.blinkT - dt);
+      const p = 1 - this.blinkT / 0.16;
+      this.blink = p < 0.45 ? lerp(1, 0.06, smooth01(p / 0.45)) : lerp(0.06, 1, smooth01((p - 0.45) / 0.55));
+    } else if (this.blinkTimer <= 0) {
+      this.blinkT = 0.16;
       this.blinkTimer = 2.0 + Math.random() * 3.4;
+      this.blink = 1;
+    } else {
+      this.blink = 1;
     }
-    const blink = this.blinkT > 0 ? 0.08 : 1;
-    this.blink = blink;
 
     // weapon blend for the support hand
     const smgTarget = this.character.weaponKind === 'smg' ? 1 : 0;
@@ -197,8 +210,8 @@ export class SugarGliderAnimator {
 
     // phases (speed-matched strides)
     const climbSpeed = state.climbSpeed !== undefined ? Math.abs(state.climbSpeed) : 1.4;
-    this.walkPhase += dt * Math.max(0.55, speed) * 7.6;
-    this.sprintPhase += dt * (4.0 + speed * 2.0);
+    this.walkPhase += dt * Math.max(0.55, speed) * 7.4;
+    this.sprintPhase += dt * (3.4 + speed * 1.75);
     this.climbPhase += dt * (2.4 + climbSpeed * 2.6);
     if (this.walkPhase > Math.PI * 400) this.walkPhase -= Math.PI * 400;
     if (this.sprintPhase > Math.PI * 400) this.sprintPhase -= Math.PI * 400;
@@ -236,13 +249,8 @@ export class SugarGliderAnimator {
   _apply(dt, state) {
     const rig = this.rig;
     const out = this._out;
-    const t = this.t;
-    // typed channel accessors via index lookup table built once
-    if (!this._idx) {
-      this._idx = {};
-      for (let i = 0; i < N_KEYS; i++) this._idx[KEYS[i]] = i;
-    }
     const I = this._idx;
+    const t = this.t;
     const P = (name) => out[I[name]];
 
     rig.hips.position.y = this.character.baseHipsY + P('hips_y');
@@ -252,8 +260,8 @@ export class SugarGliderAnimator {
     rig.head.rotation.set(P('head_rx'), P('head_ry'), P('head_rz'));
 
     const twitch = Math.sin(t * 0.9) > 0.95 ? Math.sin(t * 40) * 0.1 : 0;
-    rig.earL.rotation.set(-0.1 + P('earL_rx'), 0.12, -0.3 + P('earL_rz') + twitch);
-    rig.earR.rotation.set(-0.1 + P('earR_rx'), -0.12, 0.3 + P('earR_rz') - twitch * 0.6);
+    rig.earL.rotation.set(EAR_REST.x + P('earL_rx'), EAR_REST.y, EAR_REST.z + P('earL_rz') + twitch);
+    rig.earR.rotation.set(EAR_REST.x + P('earR_rx'), -EAR_REST.y, -EAR_REST.z + P('earR_rz') - twitch * 0.6);
 
     rig.armL.rotation.set(P('armL_x'), P('armL_y'), P('armL_z'));
     rig.armR.rotation.set(P('armR_x'), P('armR_y'), P('armR_z'));
@@ -269,32 +277,35 @@ export class SugarGliderAnimator {
     rig.footL.rotation.x = P('footL_x');
     rig.footR.rotation.x = P('footR_x');
 
-    // ---------------------------------------------------------------- overlays (on the rig)
+    // ---------------------------------------------------------------- overlays
     const wDead = this.w.dead;
+
     // landing squash
     if (this.land > 0.001) {
       const w = this.land * this.land;
-      rig.hips.position.y -= 0.13 * w;
+      rig.hips.position.y -= 0.14 * w;
       rig.hips.rotation.x += 0.2 * w;
       rig.torso.rotation.x += 0.18 * w;
-      rig.head.rotation.x -= 0.2 * w;
+      rig.head.rotation.x -= 0.22 * w;
       rig.legL.rotation.x -= 0.55 * w; rig.legR.rotation.x -= 0.55 * w;
       rig.shinL.rotation.x += 1.0 * w; rig.shinR.rotation.x += 1.0 * w;
       rig.footL.rotation.x -= 0.42 * w; rig.footR.rotation.x -= 0.42 * w;
-      rig.armL.rotation.z += 0.5 * w; rig.armR.rotation.z -= 0.5 * w;
-      rig.armL.rotation.x -= 0.2 * w; rig.armR.rotation.x -= 0.2 * w;
+      rig.armL.rotation.z += 0.55 * w; rig.armR.rotation.z -= 0.55 * w;
+      rig.armL.rotation.x -= 0.24 * w; rig.armR.rotation.x -= 0.24 * w;
+      rig.earL.rotation.z += 0.18 * w; rig.earR.rotation.z -= 0.18 * w;
     }
     // hit flinch
     if (this.flinch > 0.001) {
       const w = this.flinch * this.flinch * (3 - 2 * this.flinch) * (1 - wDead);
       rig.torso.rotation.x -= 0.32 * w;
-      rig.torso.rotation.z += 0.14 * w;
+      rig.torso.rotation.z += 0.15 * w;
       rig.hips.rotation.z += 0.1 * w;
-      rig.head.rotation.x += 0.3 * w;
-      rig.head.rotation.z -= 0.12 * w;
-      rig.armL.rotation.z += 0.45 * w; rig.armL.rotation.x -= 0.35 * w;
-      rig.armR.rotation.z -= 0.2 * w; rig.armR.rotation.x -= 0.15 * w;
-      rig.earL.rotation.z += 0.3 * w; rig.earR.rotation.z -= 0.3 * w;
+      rig.head.rotation.x += 0.32 * w;
+      rig.head.rotation.z -= 0.13 * w;
+      rig.armL.rotation.z += 0.48 * w; rig.armL.rotation.x -= 0.36 * w;
+      rig.armR.rotation.z -= 0.22 * w; rig.armR.rotation.x -= 0.16 * w;
+      rig.earL.rotation.z += 0.34 * w; rig.earR.rotation.z -= 0.34 * w;
+      rig.earL.rotation.x += 0.28 * w; rig.earR.rotation.x += 0.28 * w;
     }
     // climb over ledge (mantle pulse)
     if (this.mantle > 0.001) {
@@ -305,7 +316,7 @@ export class SugarGliderAnimator {
       rig.torso.rotation.x = lerp(rig.torso.rotation.x, 0.5, k);
       rig.head.rotation.x = lerp(rig.head.rotation.x, -0.5, k);
       rig.armL.rotation.x = lerp(rig.armL.rotation.x, -1.25, k); rig.armR.rotation.x = lerp(rig.armR.rotation.x, -1.25, k);
-      rig.armL.rotation.z = lerp(rig.armL.rotation.z, 0.42, k); rig.armR.rotation.z = lerp(rig.armR.rotation.z, -0.42, k);
+      rig.armL.rotation.z = lerp(rig.armL.rotation.z, 0.44, k); rig.armR.rotation.z = lerp(rig.armR.rotation.z, -0.44, k);
       rig.foreArmL.rotation.x = lerp(rig.foreArmL.rotation.x, -0.15, k); rig.foreArmR.rotation.x = lerp(rig.foreArmR.rotation.x, -0.15, k);
       rig.foreArmL.rotation.z = lerp(rig.foreArmL.rotation.z, 0.1, k); rig.foreArmR.rotation.z = lerp(rig.foreArmR.rotation.z, -0.1, k);
       rig.legL.rotation.x = lerp(rig.legL.rotation.x, -1.3, k); rig.legR.rotation.x = lerp(rig.legR.rotation.x, -0.75, k);
@@ -320,8 +331,32 @@ export class SugarGliderAnimator {
       rig.hips.position.y = lerp(rig.hips.position.y, this.character.baseHipsY + out[I.hips_y], k);
     }
 
+    // reload: gun arm dips in, support hand goes to the magazine and pulls it, head looks down
+    if (this.reloadBlend > 0.001) {
+      const rw = smooth01(this.reloadBlend) * (1 - wDead);
+      const pulse = Math.sin(t * 9.0);
+      rig.torso.rotation.x = lerp(rig.torso.rotation.x, 0.2, rw * 0.7);
+      rig.torso.rotation.y = lerp(rig.torso.rotation.y, 0.16, rw * 0.6);
+      rig.head.rotation.x = lerp(rig.head.rotation.x, 0.34, rw * 0.8);
+      rig.head.rotation.y = lerp(rig.head.rotation.y, 0.14, rw * 0.6);
+      rig.armR.rotation.x = lerp(rig.armR.rotation.x, -0.64 + pulse * 0.03, rw);
+      rig.armR.rotation.y = lerp(rig.armR.rotation.y, 0.12, rw);
+      rig.armR.rotation.z = lerp(rig.armR.rotation.z, 0.2, rw);
+      rig.foreArmR.rotation.x = lerp(rig.foreArmR.rotation.x, -1.18, rw);
+      rig.foreArmR.rotation.y = lerp(rig.foreArmR.rotation.y, 0.16, rw);
+      rig.foreArmR.rotation.z = lerp(rig.foreArmR.rotation.z, -0.1, rw);
+      rig.handR.rotation.x = lerp(rig.handR.rotation.x, 0.5, rw);
+      rig.armL.rotation.x = lerp(rig.armL.rotation.x, -0.82 + pulse * 0.14, rw);
+      rig.armL.rotation.y = lerp(rig.armL.rotation.y, 0.34, rw);
+      rig.armL.rotation.z = lerp(rig.armL.rotation.z, -0.56 + pulse * 0.08, rw);
+      rig.foreArmL.rotation.x = lerp(rig.foreArmL.rotation.x, -0.9 - pulse * 0.2, rw);
+      rig.foreArmL.rotation.y = lerp(rig.foreArmL.rotation.y, 0.34, rw);
+      rig.foreArmL.rotation.z = lerp(rig.foreArmL.rotation.z, -0.34, rw);
+      rig.earL.rotation.z += 0.1 * rw; rig.earR.rotation.z -= 0.1 * rw;
+    }
+
     // aim / shoot pose (overlay on torso, head, arms)
-    const aimW = smooth01(clamp(this.aimHold / 0.22, 0, 1)) * (1 - wDead);
+    const aimW = smooth01(clamp(this.aimHold / 0.22, 0, 1)) * (1 - wDead) * (1 - this.reloadBlend * 0.85);
     if (aimW > 0.001) {
       const smg = this.smgBlend;
       const airSpread = clamp(this.w.glide + this.w.fall + this.w.jump, 0, 1);
@@ -389,9 +424,3 @@ export class SugarGliderAnimator {
     if (this.character.updateMembranes) this.character.updateMembranes(t, flutter, sag);
   }
 }
-
-// keep blink value on the instance for _apply
-Object.defineProperty(SugarGliderAnimator.prototype, 'blink', {
-  get() { return this._blink !== undefined ? this._blink : 1; },
-  set(v) { this._blink = v; },
-});

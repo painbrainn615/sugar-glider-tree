@@ -63,7 +63,10 @@ export class HUD {
     if (el.screenAction) el.screenAction.textContent = action || '';
     if (el.screen) {
       el.screen.classList.remove('hidden');
-      el.screen.classList.remove('fade-out');
+      el.screen.classList.remove('leaving');
+      el.screen.classList.remove('menu-mode');
+      el.screen.classList.remove('settings-open');
+      el.screen.classList.add('win-mode');
     }
     if (el.hud) el.hud.classList.remove('playing');
     if (el.screen) void el.screen.offsetWidth;
@@ -73,7 +76,17 @@ export class HUD {
   hideScreen() {
     const el = this.el;
     if (!el.screen) return;
-    el.screen.classList.add('hidden');
+    if (el.screen.classList.contains('hidden')) return;
+    // fade the overlay out, then take it out of the layout
+    el.screen.classList.remove('win-mode');
+    el.screen.classList.remove('settings-open');
+    el.screen.classList.add('leaving');
+    if (this._hideTimer) clearTimeout(this._hideTimer);
+    this._hideTimer = setTimeout(() => {
+      el.screen.classList.add('hidden');
+      el.screen.classList.remove('leaving');
+      this._hideTimer = 0;
+    }, 460);
     if (el.hud) el.hud.classList.add('playing');
   }
 
