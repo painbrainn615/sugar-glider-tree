@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark" />
 <title>Sugar Glider Tree</title>
 <link rel="stylesheet" href="./src/ui/style.css" />
 <script type="importmap">
@@ -16,29 +17,87 @@
 </head>
 <body>
 <canvas id="game"></canvas>
-<div id="speedlines"></div>
-<div id="vignette"></div>
+
+<!-- full-screen FX layers -->
+<div id="speedlines" aria-hidden="true"></div>
+<div id="vignette" aria-hidden="true"></div>
+<div id="damage-flash" aria-hidden="true"></div>
+<div id="grain" aria-hidden="true"></div>
+
 <div id="hud">
-  <div id="hud-top-left">
-    <div id="health-wrap"><div id="health-fill"></div></div>
+  <!-- health -->
+  <div id="hud-top-left" class="hud-card">
+    <div class="hud-glyph glyph-health" aria-hidden="true"></div>
+    <div class="hud-stack">
+      <div class="hud-row"><span class="hud-label">Health</span><span id="health-num">100</span></div>
+      <div id="health-wrap"><div id="health-fill"></div><div class="bar-sheen"></div></div>
+    </div>
   </div>
-  <div id="hud-top-right"><div id="targets-left">Targets 7 / 7</div></div>
-  <div id="hud-bottom-left">
-    <div id="weapon-name">Pistol</div>
-    <div id="ammo">12 / 12</div>
+
+  <!-- targets -->
+  <div id="hud-top-right" class="hud-card">
+    <div class="hud-glyph glyph-target" aria-hidden="true"></div>
+    <div class="hud-stack">
+      <div id="targets-left">Targets 7 / 7</div>
+      <div id="targets-bar"><div id="targets-fill"></div></div>
+    </div>
   </div>
+
+  <!-- weapon / ammo -->
+  <div id="hud-bottom-left" class="hud-card">
+    <div class="hud-stack">
+      <div id="weapon-name">Pistol</div>
+      <div id="ammo-wrap">
+        <div id="ammo">12 / 12</div>
+        <div id="reload-hint">Press R</div>
+      </div>
+      <div id="weapon-slots">
+        <div class="weapon-slot active" data-slot="0"><span class="slot-key">1</span>Pistol</div>
+        <div class="weapon-slot" data-slot="1"><span class="slot-key">2</span>SMG</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- glide meter + state -->
   <div id="hud-bottom-center">
-    <div id="glide-meter"><div id="glide-fill"></div></div>
+    <div id="glide-readout"><span class="glide-tag">Glide</span><div id="glide-meter"><div id="glide-fill"></div></div></div>
     <div id="aim-indicator"></div>
   </div>
-  <div id="crosshair"></div>
+
+  <!-- crosshair -->
+  <div id="crosshair" class="crosshair">
+    <span class="ch-dot"></span>
+    <span class="ch-tick ch-t"></span>
+    <span class="ch-tick ch-b"></span>
+    <span class="ch-tick ch-l"></span>
+    <span class="ch-tick ch-r"></span>
+  </div>
+
   <div id="hint"></div>
 </div>
+
+<!-- start / win screen -->
 <div id="screen">
-  <div id="screen-title">Sugar Glider Tree</div>
-  <div id="screen-body">A test build. Glide between branches, climb with your claws, shoot the targets.</div>
-  <div id="screen-action">Click to play</div>
+  <div id="screen-card">
+    <div class="screen-eyebrow">A canopy shooter</div>
+    <div id="screen-title">Sugar Glider Tree</div>
+    <div id="screen-body">A test build. Glide between branches, climb with your claws, shoot the targets.</div>
+    <div id="screen-controls">
+      <div class="ctrl"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span></div>
+      <div class="ctrl"><span class="keys"><kbd>Mouse</kbd></span><span>Look</span></div>
+      <div class="ctrl"><span class="keys"><kbd>Shift</kbd></span><span>Sprint (all fours)</span></div>
+      <div class="ctrl"><span class="keys"><kbd>Space</kbd></span><span>Jump · hold to glide</span></div>
+      <div class="ctrl"><span class="keys"><kbd>E</kbd></span><span>Grab / climb</span></div>
+      <div class="ctrl"><span class="keys"><kbd>Left click</kbd></span><span>Shoot</span></div>
+      <div class="ctrl"><span class="keys"><kbd>Right click</kbd></span><span>Aim</span></div>
+      <div class="ctrl"><span class="keys"><kbd>R</kbd></span><span>Reload</span></div>
+      <div class="ctrl"><span class="keys"><kbd>1</kbd><kbd>2</kbd></span><span>Pistol / SMG</span></div>
+      <div class="ctrl"><span class="keys"><kbd>Enter</kbd></span><span>Restart after a win</span></div>
+    </div>
+    <div id="screen-action">Click to play</div>
+  </div>
 </div>
+
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
