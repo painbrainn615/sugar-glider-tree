@@ -1,0 +1,28 @@
+TARGET http://127.0.0.1:8080/
+FPS(real, swiftshader, 1280x720): 0.33 (2 frames in 6s)
+PASS  load: loaded http://127.0.0.1:8080/ (HTTP 200)
+PASS  startScreen: title="Sugar Glider Tree" action="Click to play"
+PASS  startClick: running=true, screen display=none, locked=true
+PASS  canvas: mean=77.3 std=46.13 distinctColors=2180 size=1280x720; canvas-vs-no-canvas diff=0.9113
+PASS  realDomInput: real key W held during a rendered frame moved the player 1.84 m (mode=idle); real mouse click queued for the loop (shots before=0)
+PASS  hud: weapon="Pistol" ammo="12 / 12" targets="Targets7 / 7" healthFillRatio=1 glideFillRatio=1 crosshair="crosshair"
+PASS  wasd: W 2.77 m (walk), A 0.81 m, D 1.07 m, S 0.83 m
+PASS  sprint: mode=sprint speed=9.1 sprintBlend=0.98 fov=73.2 speedlines=0.9 vignette=0.98 indicator="Sprinting"
+PASS  jump: events.jumped=1, rise vy=8.03 grounded=false
+PASS  glide: mode=glide gliding=true glideMeter=0.963 HUD indicator="Gliding" fill=96.5%; release tucks=true
+PASS  climb: E -> climbing=true mode=climb (events.grabbed=0); W climbs y 2.71 -> 4.04 (mode=climb); Space drops (climbing=false, mode=glide)
+PASS  mouseLook: dx=100 -> camYaw -1.568 -> -1.788 (Δ-0.220); pitch clamps to [-0.32, 1.08]
+PASS  shoot: pistol click: ammo 11 -> 10 (HUD "10 / 12"), shots fired=1, initial HUD "Pistol" "11 / 12"
+PASS  switch2: Digit2 -> weapon=SMG ammo=30, HUD="SMG" "30 / 30", active slot="2SMG"
+PASS  shootSmg: SMG hold 0.5 s: ammo 30 -> 24 (HUD "24 / 30")
+PASS  reload: R: ammo during reload=24, reload hint="", after 1.8 s HUD "30 / 30"
+PASS  switch1: Digit1 -> weapon=Pistol ammo=10
+PASS  aim: right mouse: aiming=true fov=47.2 indicator="Aiming" crosshair="crosshair aiming"; release aiming=false fov=58.3
+PASS  targets: remaining after shooting: 0/7; per target: #0 dead (shots 6, hits 6, dist 8); #1 dead (shots 15, hits 6, dist 7.9); #2 dead (shots 14, hits 6, dist 7.9); #3 dead (shots 7, hits 6, dist 7.9); #4 dead (shots 7, hits 6, dist 8); #5 dead (shots 10, hits 6, dist 7.9); #6 dead (shots 10, hits 6, dist 7.9)
+PASS  win: won=true screen="Tree Cleared" body="Every target is down. The canopy is yours." action="Press Enter to play again" display=flex
+PASS  restart: after Enter: running=false start screen display=flex title="Sugar Glider Tree" targets=7
+PASS  consoleErrors: 0 console errors
+PASS  pageErrors: 0 uncaught runtime errors
+PASS  requestFailures: 0 failed network requests
+SCREENSHOTS: docs/qa/http/start.png, docs/qa/http/gameplay.png, docs/qa/http/win.png, docs/qa/http/glide.png, docs/qa/http/glider_closeup.png
+RESULT PASS
