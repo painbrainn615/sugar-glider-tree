@@ -1,3 +1,76 @@
+# Agent B notes: scanned textures round (round 3)
+
+Branch: `agent-b/scanned-textures`, cut from `agent-b/world-polish` (PR #4, round 2); one PR into `main`. Owner: Agent B (this round). Files touched: `src/world/scanned.js` (new), `src/world/texdata.js` (new, generated data URIs), `src/world/geometry.js`, `src/world/grass.js`, `src/world/tree.js`, `docs/agent-b-notes.md`, and the before/after screenshots `docs/agent-b-world-v2-{before,after}-{ground,roots,trunk,grass,bough,wide}.jpg`. Nothing outside `src/world/**`, `src/player/**`, `src/core/**`, `docs/agent-b-notes.md` was changed (`src/main.js`, `index.html`, `src/character/**`, `src/ui/**`, `src/combat/**`, `tools/**` untouched; branch `agent-a/model-menu` was not read or merged).
+
+## What changed
+
+### 1. Real scanned CC0 textures replace the code-painted ones (`src/world/texdata.js`, `src/world/scanned.js`, `src/world/tree.js`)
+All source assets are Poly Haven CC0 (https://polyhaven.com, license CC0), downloaded at 1k from the Poly Haven files API, recompressed at build time and embedded as base64 data URIs in `src/world/texdata.js`. The game never fetches anything at runtime (offline single-file build stays clean).
+
+| Asset id (Poly Haven, CC0) | Used for | Embedded maps |
+| --- | --- | --- |
+| `knotted_pine_bark` | main trunk (`tree-trunk`) | diffuse 1024, nor_gl 1024, rough 512 |
+| `japanese_camphor_bark` | big boughs, twigs, far background trunks (`tree-boughs`, `far-trunks`) | diffuse 512, nor_gl 512, rough 256 |
+| `roots` | buttress roots (`tree-roots`) | diffuse 512, nor_gl 512, rough 256 |
+| `forest_leaves_04` | forest floor base (`forest-floor`, 13x13 repeat) | diffuse 1024, nor_gl 1024, rough 512 |
+| `leaves_forest_ground` | alt leaf-litter patches blended on the floor | diffuse 512, nor_gl 512 |
+| `forrest_ground_01` | bare soil patches blended on the floor | diffuse 512, nor_gl 512 |
+| `rock_boulder_dry` | rock base (`rocks`) | diffuse 512, nor_gl 512, rough 256 |
+| `mossy_rock` | mossy patches blended on rocks, moss cushions / pad moss, vines | diffuse 512, nor_gl 512, rough 256 |
+| `forest_ground_04` | rock/ground mix blended at rock bases | diffuse 512, nor_gl 512 |
+| `grass_medium_01` (model, 1k cutout) | scanned grass clumps (atlas rebuilt from diff+alpha) | 2-clump atlas 512x256 WebP (alpha), diffuse only |
+| `fern_02` (model, 1k cutout) | fern clumps + scanned foliage-spray atlas for leaf cards | 2-frond atlas 256x512 WebP, spray atlas 512x512 WebP (alpha), diffuse only |
+
+- Roughness maps are kept for bark, roots, floor, rocks and moss; they are dropped for the grass/fern/foliage cutouts and for the secondary blend sets where they do not matter visually. Normal maps (OpenGL convention `nor_gl`) are used on every opaque surface.
+- No UV change was needed: round 2 already had `u` around the trunk/boughs/roots with `v` along them, so the scanned grain runs along the trunk, roots and boughs. Trunk: tile 2.2 m, integer wraps per row; boughs 3 wraps, roots 2, twigs 1; pads cylindrical sides + planar tops; rocks spherical. Textures get anisotropic filtering through `world.setAnisotropy(max)`.
+- Tiling breaks: the floor material mixes `leaves_forest_ground` and `forrest_ground_01` into `forest_leaves_04` in a world-space shader blend (`addWorldBlend`, noise-masked patches, colour + normal maps), rocks mix `mossy_rock` (upper / noisy areas) and `forest_ground_04` (near the soil) into `rock_boulder_dry`, and the trunk/bough/root geometry carries vertex colours: darker furrow crevices, a moss tint on the shaded north side, near the root flare and on bough tops.
+- Topology change (backward compatible): the old single `tree-bark` mesh is now three meshes with their own scanned bark set: `tree-trunk`, `tree-boughs`, `tree-roots`. `world.colliderMeshes = [tree-trunk, tree-boughs, tree-roots, tree-pads, forest-floor, rocks]`. `world.materials` gains `boughMat` and `rootMat`; `world.textures` gains the scanned sets (old keys `barkTex`, `mossTex`, `groundTex`, `rockTex`, `leafTex`, `singleLeafTex` still exist; `barkTex` is still a `{map, normalMap, roughnessMap}` set). All round 1/2 world exports and helpers are unchanged.
+
+### 2. Scanned grass with real depth (`src/world/grass.js`, `src/world/scanned.js`)
+- Layer 1 `floor-grass-clumps`: 3,200 instances of a merged scanned clump = 4 crossed, gently bent cutout cards (2 per scanned clump from the `grass_medium_01` diff+alpha atlas), 32 tris per clump, 1 draw call. Vertex colour gradient (dark base -> bright tip) + per-instance colour palette variation. Alpha cutout (`alphaTest 0.38`), casts and receives shadow.
+- Layer 2 `floor-grass-blades`: the round 2 code-blade grass kept as a cheap in-between / distant layer, 12,000 blades x 6 tris = 72,000 tris, 1 draw call, 18 tris/clump equivalent is far denser than before at the same triangle budget.
+- Wind: both layers sway in the vertex shader (`onBeforeCompile`, `uTime` uniform; clumps use an `aFlex` attribute, blades use `uv.y`); `world.update(dt, time)` only writes the shared uniform. No per-frame allocations. Both meshes are frustum-culling disabled instanced meshes spread over the clearing with distance-weighted density (dense < 8 m and around the roots, thin to 27 m for clumps / 33 m for blades).
+- `world.setQuality('low'|'medium'|'high'|0..2|{level, shadows})` now scales both layers (40% / 72% / 100%) and toggles shadow casting of both at `high` only; rock shadows off at `low`. Verified counts: high 3200 clumps + 12000 blades, medium 2304 + 8640, low 1280 + 4800 (no shadows).
+
+### 3. Scanned ferns and foliage (`src/world/scanned.js`, `src/world/tree.js`)
+- `ferns`: 220 instances of a merged fern clump built from 7 bent frond cards sampling the scanned `fern_02` fronds (42 tris/clump, 9,240 tris, 1 draw call), scattered beside roots (60%) and around rocks (40%), per-instance tint, wind sway, receive shadow. Placement avoids the trunk and rock interiors.
+- `leaf-clusters` (437 cards, 1 draw call) and `far-canopy` (238 cards) now use a scanned foliage-spray atlas built from rotated `fern_02` frond cutouts (diffuse + alpha), instead of the old painted leaf-cluster texture. `makeLeafClusterTexture` / `makeSingleLeafTexture` stay exported from `src/core/textures.js`; `environment.js` (untouched) still uses the single-leaf texture for falling leaves.
+
+### 4. Less geometric world (`src/world/geometry.js`, `src/world/tree.js`)
+- Trunk: `trunkSurfaceRadius(theta, y)` (still the single source for render, player collision, climbing and camera) now has slow silhouette wobble (theta harmonics 2/3/5/7 with height phases), uneven buttress lobe amplitude/phase per lobe, and an asymmetric root flare. The trunk mesh is 112 rows x 96 radial (21,312 tris, up from 13,824). Collision and climb offsets follow automatically.
+- Boughs / roots / twigs: sweep geometry now adds low-frequency ridges along the length (ridges 2, 3, 5, 7, 11 with independent seed/phase per sample), extra radius wobble along roots; boughs 18 radial (11,568 tris total), roots 12 radial (3,456 tris) with 16 samples. Displacement stays within `ridgeAmp` (6-6.5% of tube radius, about the same as round 2), so the analytic tube collision still matches the visible surface within a few cm.
+- Ledge pads: irregular rim edge amplitude raised (10% + 6.5% + 4% + 2% harmonics) and small rim height ripple; collision still uses the disc (0.95 r) and the pad top; the ripple is <= 3.5 cm.
+- Rocks: 4 more noise octaves in `buildRockGeometry` (up to frequency ~17) for a more broken boulder silhouette; collision unchanged (dome approximation, narrower than the displaced visual by design).
+- Moss cushions: fewer, rounder, green-tinted scanned moss; no flat moss discs on top of roots (vertex tint + scanned roots map now carry root moss).
+
+### 5. Mood / environment
+Forest dawn mood, fog, lights, post-processing and `src/world/environment.js` were not changed.
+
+## Size and cost
+- Single-file HTML: `dist/sugar_glider_tree.html` = **3,536,310 bytes (3,453 KiB / 3.37 MiB)**, under the ~8 MB budget. `src/world/texdata.js` is 2,670,045 bytes (2.0 MB of recompressed images -> 2.55 MB base64).
+- World triangles (high quality): **224,640** total (after reducing the moss cushions from detail 2 to detail 1): tree-trunk 21,312; tree-boughs 11,568; tree-roots 3,456; tree-pads 13,200; pad-moss 5,280; rocks 3,780; vines 1,920; moss-blobs 12,240 (153 x 80); leaf-clusters 3,496; ferns 9,240; floor-grass-clumps 51,200 (3,200 x 32); floor-grass-blades 72,000 (12,000 x 6); far-trunks 1,360; far-canopy 476; forest-floor 14,112. Round 2 was ~200k including 17k blades (102k tris).
+- World draw calls: 15 meshes (`forest-floor`, `tree-trunk`, `tree-boughs`, `tree-roots`, `tree-pads`, `pad-moss`, `rocks`, `vines`, `moss-blobs`, `leaf-clusters`, `ferns`, `floor-grass-clumps`, `floor-grass-blades`, `far-trunks`, `far-canopy`); round 2 had 13 world meshes (one shared bark mesh). Shadows add a depth pass for shadow casters. No per-frame allocations were added.
+
+## Verification done (headless Chromium, SwiftShader)
+- `node --check` on `src/world/tree.js`, `src/world/geometry.js`, `src/world/grass.js`, `src/world/scanned.js`, `src/world/texdata.js`: pass (collision.js was read, unchanged).
+- `python3 tools/build_single.py --out dist/sugar_glider_tree.html`: pass, 3,536,310 bytes.
+- `bash tools/run_smoke.sh --file-only`: **RESULT PASS**, 22/22 checks, 0 console errors, 0 page errors, 0 failed requests (`wasd`, `sprint`, `jump`, `glide`, `climb`, `shoot`, `switch2`, `shootSmg`, `reload`, `switch1`, `aim`, `targets` 0/7, `win`, `restart`). SwiftShader FPS: 0.5 (3 frames in 6 s, 1280x720) - software rendering, not a GPU number; round 2 reported 0.17-0.67 on this VM.
+- Extra world checks (script in `tmp/`, not committed) - pass, 0 console errors: world API fields all present; colliders as listed above; trunk collision pushes a player placed 0.5 m inside a buttress lobe out to the real surface (surface 5.29 m at feet, pushed to 5.52 m); root side collision pushes to 1.00 m (needs 0.99); `groundAt` returns `root` (y 1.29) and `rock` (y 1.18) tops; a bullet raycast hits `tree-trunk` at 16.94 m; `setQuality` counts as above; `setAnisotropy(8)` runs without error.
+- Screenshots (1280x720, SwiftShader, offline single-file build, same camera poses for both): `docs/agent-b-world-v2-before-{ground,roots,trunk,grass,bough,wide}.jpg` (base `agent-b/world-polish`) and `docs/agent-b-world-v2-after-{...}.jpg` (this branch).
+- Not tested: real GPU frame rate and feel (SwiftShader only); a real mouse-driven play session; the parallel `agent-a/model-menu` branch was not read or merged, `src/main.js` and `index.html` were not touched.
+
+## Still rough / known limits
+- The scanned foliage-spray atlas is built from `fern_02` fronds, so canopy leaf cards read as fern-like sprays rather than broadleaf clusters. They are real scanned cutouts but visually closer to epiphytic ferns on the boughs than to a broadleaf crown.
+- Grass clump cards are camera-facing-ish crossed cards; from straight above they show their flatness. Scanned grass normals/roughness were skipped to save budget; grass shading relies on vertex + instance colour and the scanned diffuse.
+- `leaf-clusters` and `far-canopy` cards are still thin cutout cards and do not block bullets (same as round 2).
+- Collision is still analytic: boughs/roots use a round tube (the ridges add up to ~6.5% radius), pads use a flattish disc with a <= 3.5 cm rim ripple, rocks use a narrower dome approximation than the displaced mesh.
+- Trunk silhouette wobble and lobe amplitude change the collision radius slightly versus round 2 (by up to ~10% at some angles/heights); walkable bough/root tops and all gameplay tuning were not changed, and all smoke gameplay checks still pass.
+- The scanned bark on the trunk reads warm orange-brown under the dawn key light; the camphor boughs read slightly pink. Tints can be tuned in `src/world/tree.js` materials.
+- Moss cushions on the trunk are still flattened icosahedrons with the scanned mossy rock map; up close they read as moss patches but are low-poly discs.
+- The build-time conversion script (Poly Haven download, JPEG/WebP recompress, atlas packing) stays out of the repo (`tmp/`, gitignored); only the generated `src/world/texdata.js` is committed. To regenerate the assets you need network access and the Poly Haven files API with a browser User-Agent.
+
+---
+
 # Agent B notes: world polish round (round 2)
 
 Branch: `agent-b/world-polish`. Owner: Agent B (this round). Files touched: `src/world/**`, `src/player/**`, `src/core/**`, `docs/agent-b-notes.md` and the screenshots `docs/agent-b-world*.png`. The round 1 notes (character, combat, HUD, audio) are kept below.
@@ -107,7 +180,7 @@ Branch: `agent-b/character-combat`. Owner: Agent B. Files: `index.html`, `src/ch
 ### Combat (`src/combat/`)
 - `weapons.js`: `new CombatSystem({ scene, camera, character, world, input, effects, audio, hud, targets, player })`.
   - `buildPistol` and `buildSMG`: merged, beveled (`RoundedBoxGeometry`, cylinders, tori) models with steel / dark metal / polymer / accent materials: slide + serrations + ejection port, frame, trigger guard + trigger, angled grip + base plate, barrel + bushing + bore, recoil rod, rail, iron sights with accent dots, hammer, slide stop; SMG adds receiver, rail teeth, handguard ribs, barrel shroud + rings, muzzle brake, sight ring + post, charging handle, long mag, foregrip, stock rods + butt pad, sling loop.
-  - Guns are attached to `character.rig.gunMount` (forward = +Z). Switching with `Digit1` / `Digit2` (0.3 s swap), reload with `KeyR` (and auto reload on empty trigger), ammo per gun, fire interval, bloom + movement/sprint/air spread growing with speed and airborne state, semi/auto behaviour, gun recoil spring, reload dip.
+  - Guns are attached to `character.rig.gunMount` (forward = +Z). Switching with `Digit1` / `Digit2` (0.3 s swap), reload with `KeyR` (and auto reload on empty trigger), ammo per gun, fire interval, bloom + movement/sprint/air spread growing with speed, semi/auto behaviour, gun recoil spring, reload dip.
   - A shot: aim ray from `player.getAimRay(origin, dir)`, spread cone, `Raycaster` against `targets.hitMeshes` and `world.colliderMeshes` (nearest wins), then tracer from `character.getMuzzleWorld()`, muzzle flash + light, shell casing from the gun ejection port, hit sparks / bark puff, audio, `hud.hitMarker()`, `targets.damage(target, damage, hitPoint, dir)`.
   - `update(dt, time, playerState, input)` returns `{ ammo, ammoMax, weaponName, weaponIndex, reloading }`.
   - Pistol: 12 rounds, 40 damage, 0.27 s interval, tight spread. SMG: 30 rounds, 14 damage, 0.075 s interval, wider spread and bloom. Target HP 80 → pistol 2 hits, SMG 6 hits.
