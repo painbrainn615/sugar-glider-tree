@@ -1,0 +1,26 @@
+/* Seeded minimal HUD styles. Agent B owns this file and may restyle it fully, keeping the IDs. */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0b1210; color: #eef3e8; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+#speedlines, #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 3; opacity: 0; }
+#vignette { background: radial-gradient(ellipse at center, rgba(0,0,0,0) 52%, rgba(4,10,8,0.72) 100%); }
+#speedlines { background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0) 0deg, rgba(255,255,255,0) 4deg, rgba(255,255,255,0.22) 4.4deg, rgba(255,255,255,0) 5deg); mask-image: radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,1) 100%); }
+#hud-top-left { position: absolute; top: 18px; left: 20px; }
+#health-wrap { width: 220px; height: 12px; border-radius: 8px; background: rgba(10,18,14,0.6); border: 1px solid rgba(255,255,255,0.25); overflow: hidden; }
+#health-fill { width: 100%; height: 100%; background: linear-gradient(90deg, #ff5b4d, #ffd36b); transition: width 0.15s linear; }
+#hud-top-right { position: absolute; top: 18px; right: 20px; font-size: 16px; letter-spacing: 0.04em; text-shadow: 0 1px 4px rgba(0,0,0,0.7); }
+#hud-bottom-left { position: absolute; left: 20px; bottom: 20px; text-shadow: 0 1px 4px rgba(0,0,0,0.7); }
+#weapon-name { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; opacity: 0.85; }
+#ammo { font-size: 26px; font-weight: 600; }
+#hud-bottom-center { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#glide-meter { width: 180px; height: 8px; border-radius: 6px; background: rgba(10,18,14,0.6); border: 1px solid rgba(255,255,255,0.25); overflow: hidden; }
+#glide-fill { width: 100%; height: 100%; background: linear-gradient(90deg, #5ee0c0, #e8ffb0); }
+#aim-indicator { font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; opacity: 0.9; min-height: 16px; }
+#hint { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); font-size: 14px; padding: 6px 12px; border-radius: 8px; background: rgba(8,14,11,0.55); opacity: 0; transition: opacity 0.2s; white-space: nowrap; }
+#crosshair { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.85); box-shadow: 0 0 4px rgba(0,0,0,0.8); }
+#screen { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px; background: radial-gradient(ellipse at center, rgba(10,20,16,0.86), rgba(4,8,6,0.96)); cursor: pointer; }
+#screen.hidden { display: none; }
+#screen-title { font-size: 44px; font-weight: 700; letter-spacing: 0.02em; }
+#screen-body { max-width: 640px; font-size: 16px; line-height: 1.5; opacity: 0.9; }
+#screen-action { margin-top: 8px; padding: 10px 22px; border: 1px solid rgba(255,255,255,0.5); border-radius: 999px; font-size: 15px; letter-spacing: 0.06em; }

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sugar Glider Tree</title>
+<link rel="stylesheet" href="./src/ui/style.css" />
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="speedlines"></div>
+<div id="vignette"></div>
+<div id="hud">
+  <div id="hud-top-left">
+    <div id="health-wrap"><div id="health-fill"></div></div>
+  </div>
+  <div id="hud-top-right"><div id="targets-left">Targets 7 / 7</div></div>
+  <div id="hud-bottom-left">
+    <div id="weapon-name">Pistol</div>
+    <div id="ammo">12 / 12</div>
+  </div>
+  <div id="hud-bottom-center">
+    <div id="glide-meter"><div id="glide-fill"></div></div>
+    <div id="aim-indicator"></div>
+  </div>
+  <div id="crosshair"></div>
+  <div id="hint"></div>
+</div>
+<div id="screen">
+  <div id="screen-title">Sugar Glider Tree</div>
+  <div id="screen-body">A test build. Glide between branches, climb with your claws, shoot the targets.</div>
+  <div id="screen-action">Click to play</div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
