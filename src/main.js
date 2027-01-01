@@ -12,21 +12,23 @@ import { HUD } from './ui/hud.js';
 import { AudioFX } from './ui/audio.js';
 
 const canvas = document.getElementById('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+// Antialiasing is handled by the multisampled composer target, not the default framebuffer.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 500);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.08, 520);
 
 const input = createInput(canvas);
 const env = createEnvironment({ renderer, scene, camera });
 const world = createWorld(scene);
+if (world.setAnisotropy) world.setAnisotropy(renderer.capabilities.getMaxAnisotropy());
 const character = createCharacter(scene);
 const animator = new SugarGliderAnimator(character);
 const player = new PlayerController({ camera, input, world, character, env });
@@ -40,6 +42,9 @@ let running = false;
 let won = false;
 let last = performance.now();
 let hintTimer = 0;
+let prevGliding = false;
+let prevSprinting = false;
+let frameCount = 0;
 
 function resize() {
   const w = window.innerWidth;
@@ -53,6 +58,7 @@ window.addEventListener('resize', resize);
 
 function start() {
   running = true;
+  hintTimer = 0;
   hud.hideScreen();
   input.requestLock();
   if (audio.unlock) audio.unlock();
@@ -89,10 +95,22 @@ function frame(now) {
     effects.update(dt);
     targets.update(dt, time);
 
-    const hint = pstate.grounded && !pstate.climbing && Math.hypot(pstate.velocity.x, pstate.velocity.z) < 2.5
-      ? 'Shift sprint · Space jump / glide · E climb · Click shoot'
-      : '';
+    // audio hooks from controller events / state edges (procedural sounds live in B's AudioFX)
+    const ev = player.events;
+    if (ev.jumped && audio.jump) audio.jump();
+    if (ev.landed && audio.land) audio.land();
+    if (ev.grabbed && audio.climb) audio.climb();
+    if (pstate.gliding !== prevGliding && audio.glide) audio.glide(pstate.gliding);
+    if (pstate.sprinting !== prevSprinting && audio.sprintWind) audio.sprintWind(pstate.sprinting);
+    prevGliding = pstate.gliding;
+    prevSprinting = pstate.sprinting;
+
     hintTimer += dt;
+    const hint = hintTimer < 9
+      ? (pstate.grounded && !pstate.climbing && pstate.speed < 2.5
+        ? 'Shift sprint · Space jump / glide · E climb · Click shoot'
+        : (pstate.gliding ? 'Steer with mouse or A / D · hold Space to glide, release to tuck' : ''))
+      : '';
 
     hud.update({
       health: pstate.health,
@@ -108,7 +126,7 @@ function frame(now) {
       aiming: pstate.aiming,
       gliding: pstate.gliding,
       sprinting: pstate.sprinting,
-      hint: hintTimer > 6 ? '' : hint,
+      hint: hint,
     });
 
     if (targets.remaining === 0) {
@@ -120,5 +138,16 @@ function frame(now) {
     input.endFrame();
   }
   env.render();
+  frameCount++;
 }
 requestAnimationFrame(frame);
+
+// debug / test handle (read-only use; no gameplay depends on it)
+window.__game = {
+  THREE, renderer, scene, camera, input, env, world, character, animator, player, effects, targets, audio, hud, combat,
+  get state() { return player.state; },
+  get frames() { return frameCount; },
+  get running() { return running; },
+  get won() { return won; },
+  start,
+};
