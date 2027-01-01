@@ -1,3 +1,83 @@
+# Agent B notes: world polish round (round 2)
+
+Branch: `agent-b/world-polish`. Owner: Agent B (this round). Files touched: `src/world/**`, `src/player/**`, `src/core/**`, `docs/agent-b-notes.md` and the screenshots `docs/agent-b-world*.png`. The round 1 notes (character, combat, HUD, audio) are kept below.
+
+## What changed in this half
+
+World code is split into `src/world/geometry.js` (trunk shape + geometry builders), `src/world/collision.js` (analytic collision helpers), `src/world/grass.js` (instanced grass) and `src/world/tree.js` (world assembly). `tree.js` re-exports every symbol it exported before, so imports stay compatible.
+
+### 1. Real collision for everything solid (`src/world/collision.js`, `src/world/geometry.js`, `src/world/tree.js`, `src/player/controller.js`)
+- **Trunk**: new exported `trunkSurfaceRadius(theta, y)` returns the exact rendered trunk radius at an angle and height (buttress lobes, ridge relief, knots). Trunk geometry, player collision, trunk climbing and camera collision all use it, so the bark you see is the bark you hit (the old soft collision only used `trunkRadiusAt(y)` and let you walk into the buttress lobes).
+- **Boughs and roots**: every swept tube now keeps its centre-line y (`cy`) and radius (`cr`) per sample. The player is pushed out horizontally and slides along the side when the tube top is higher than a step; the existing walkable top (`groundAt`: `branch`, `root`) is unchanged, so standing and walking on boughs and roots works exactly as before and landing on top of roots is exact.
+- **Ledge pads** (crown pad, tip pads, twig side pads): solid from the side/below, walkable on top (`pad`).
+- **Boulders and stones**: new rock meshes (21 rocks on the forest floor, merged into one `rocks` mesh) with domed walkable tops (`groundAt` kind `rock`) and solid sides.
+- **Camera**: `getCameraDistance` uses the exact trunk surface (so the camera no longer clips into the buttress at the base) and the new rock collision spheres.
+- **Controller**: the old soft trunk block is replaced by `world.resolvePlayerCollision(pos, vel, radius, height, stepUp)` every frame after integration, before the ground/walkable resolve. Constants: radius 0.34 m, height 1.55 m, step 0.55 m. Climbing grabs and positions use `world.trunkSurfaceRadius` through a small `trunkClimbRadius(angle, y)` helper (still falls back to `trunkRadiusAt` if an older world is passed). Climb offsets stay 0.3 m from the bark, so climbs look the same. A fallback soft-trunk block remains if `resolvePlayerCollision` is missing.
+- **Bullets**: `world.colliderMeshes = [barkMesh, padMesh, groundMeshRef, rockMesh]`.
+  - `tree-bark` = trunk + all 15 boughs + twigs + 9 roots (merged, ~25k tris) - shots hit bark, roots and boughs where they are drawn.
+  - `tree-pads` = all ledge pads / crown pad.
+  - `forest-floor` = the ground mesh.
+  - `rocks` = the boulder/stone mesh.
+  - **Not** bullet blockers: leaf cluster cards, ferns, falling leaves, moss blobs and vines (thin foliage). Shots pass through leaves like real leaves; they still hit the trunk/bough behind them. The smoke test's target line-of-sight check also relies on boughs/trunk blocking shots and leaf cards would block targets.
+
+### Collision API added (all optional additions - the old world API is unchanged)
+- `world.resolvePlayerCollision(pos, vel, radius, height, stepUp)` -> number of contacts. Mutates `pos`/`vel` (pushes out, removes inward velocity = slide). Alias: `world.collidePlayer`. `pos` is the feet position. Obstacles with top `<= pos.y + stepUp` are left to `groundAt` (step up), everything else blocks horizontally. Order: trunk, boughs, roots, pads, rocks. No allocations.
+- `world.trunkSurfaceRadius(theta, y)` (exported module function too). `theta` is the trunk geometry angle: `x = cos(theta) * r`, `z = sin(theta) * r`. Climb angle is `atan2(x, z) = PI/2 - theta`.
+- `world.groundAt(x, z, fromY, out)` -> `out.kind` can now also be `'rock'`; existing kinds `ground | branch | root | pad`.
+- `world.rocks` = `[{ x, z, y, r, cy, ry }]`; `world.grass` = `{ mesh, material, count, setQuality }`; `world.playerRadius/playerHeight/stepUp` defaults.
+- `world.setQuality(q)` - optional quality hook (see below).
+- Everything from ARCHITECTURE.md and round 1 is still there: `playerStart, playerStartYaw, targetSpawns, colliderMeshes, groundY, update(dt, time), materials, textures, trunkRadiusAt, branchClosest, findBranchGrab, findTrunkMantle, getCameraDistance, setAnisotropy, branches, roots, pads, tiers, crownY, trunkTop, floorRadius`. `targetSpawns` are the same 7 points.
+
+### 2. Procedural textures with real detail and clean UVs (`src/core/textures.js`, `src/world/tree.js`)
+- `makeBarkTextures(1024)`: deeper multi-scale warped furrows + ridge noise, fissures, cross cracks, lichen and moss patches, fine grain; outputs base colour, normal, roughness and AO maps. `aoMap.channel = 0`.
+- `makeGroundTextures(1024)`: damp soil + moss base, ~4600 individually drawn leaf-litter leaves (pointed leaf shape, midrib + side veins, contact shadow, 12 colours), twigs, pebbles; height canvas composited into the normal map; roughness map. Leaf litter is ~2x the old resolution and density.
+- `makeMossTextures(512)`: clumpy multi-scale moss with soft normal, roughness map, yellow-green tips.
+- `makeRockTextures(512)` (new): speckled grey-brown stone with ridged cracks, lichen and moss, normal + roughness.
+- Foliage textures unchanged in shape (leaf cluster / single leaf / glow).
+- UVs:
+  - Trunk: `u` wraps the circumference with an integer repeat per row chosen so texels stay roughly square (tile = 2.2 m, 5..13 wraps from top to base), `v = y / 2.2` - grain is vertical and the seam closes at every height.
+  - Boughs / twigs / roots / vines: sweep UVs, `u` = integer wraps around the tube, `v` = arc length along it; the bark furrows (which run along v) therefore run lengthwise along every branch and root. Boughs 3 wraps (tile ~2 m), roots 2, twigs 1.
+  - Pads: cylindrical mapping on the rim/side rows, planar XZ mapping on the top rows (1.8 m tile) - no radial smearing across the ledge top.
+  - Rocks: spherical UVs on lumpy deformed icosahedrons.
+  - Far background trunks: now use the bark map (dark blue-grey tint) with 3 wraps around and 16 up the 36 m cylinder instead of a flat colour.
+- Materials: bark has AO map + normal scale 1.8, moss normal 1.5, ground normal 1.45, new rock material, new vine material (moss map, olive tint).
+- New geometry: hanging vines (4 per rest bough, swept tubes with leaf cards at the bottom) and mossy boulders/stones with moss caps. Leaf cluster cards get per-instance colour variation.
+- All textures are still generated in code on canvas at start-up: no image files, no network, offline single-file build works.
+
+### 3. Instanced 3D grass (`src/world/grass.js`, new; `GRASS_COUNT = 17000` in tree.js)
+- 17,000 individual 3D blades in clumps of 5-10, one `InstancedMesh` (one draw call), 6 triangles per blade: a folded V cross-section (centre ridge) so blades catch light like real blades, height 0.28-0.65 m, random lean, rotation and width.
+- Colour: dark base to bright tip gradient in vertex colours, centre ridge brighter, per-instance palette variation (7 forest greens, some dry yellow) -> no flat colour and no texture URL.
+- Placement: dense grass within 7 m of the trunk (16+ blades/m2), medium 7-12 m, thinning 12-18, 18-26 and sparse 26-33 m; smaller blades get wider/fewer far out; excluded from the trunk base and rock footprints.
+- Wind: vertex-shader sway (`onBeforeCompile`, two frequencies + slow gust) using the height in `uv.y` and the instance position - no per-frame CPU work, no allocations. `world.update(dt, time)` only updates the shared `uTime` uniform.
+- Shadows: grass mesh `castShadow = true`, `receiveShadow = true` (blades cast shadow on the leaf litter). Rocks, vines and bark already cast/receive.
+- Optional quality hook: `world.setQuality('low' | 'medium' | 'high' | 0..2 | { level, shadows })`. `low` = 40 % of the blades, no grass shadow; `medium` = 72 %; `high` = all + shadows. Also toggles rock cast shadow at `low`. It is optional and tolerant of object input; Agent A's settings toggle can call it or ignore it. Nothing else depends on it. The scene keeps working if `setQuality` is never called.
+
+## Verification done (headless Chromium, SwiftShader)
+- `node --check` on `src/core/textures.js`, `src/world/tree.js`, `src/world/grass.js`, `src/world/geometry.js`, `src/world/collision.js`, `src/player/controller.js`: pass.
+- `python3 tools/build_single.py --out dist/sugar_glider_tree.html`: pass (845 KiB, no tool change needed).
+- `bash tools/run_smoke.sh --file-only`: **RESULT PASS**, `SMOKE_EXIT=0`, 22/22 checks, 0 console errors, 0 page errors, 0 failed requests. `wasd`, `sprint`, `jump`, `glide`, `climb`, `shoot`, `switch2`, `shootSmg`, `reload`, `switch1`, `aim`, `targets` (0/7 remaining), `win`, `restart` all pass with the new collision. SwiftShader FPS: 0.67 (4 frames in 6 s) at 1280x720 - software rendering, not a GPU number; the previous committed QA run on another chat reported 0.33, so it is not comparable.
+- Extra collision/gameplay checks (script in `tmp/`, not committed) - all pass, 0 console errors:
+  - walk into trunk at a buttress lobe: stops 0.32 m outside the real surface (radius 5.24 vs surface 4.92), does not penetrate; diagonal push slides 1.02 m along the bark.
+  - walk into root 0 from the side at y~1.0: blocked at 0.88 m from the centreline (= 0.96 * r + player radius); drop from 1 m above the root top: lands at y 1.12 = root top, `onSurface = 'root'`.
+  - bough side: `resolvePlayerCollision` pushes out to 1.04 m from the centreline and removes the inward velocity; drop from above lands on the bough top (y 7.51, `branch`).
+  - crown pad: lands on the pad (y 34.35, `pad`). Rock: lands on the rock dome (y 1.14, `rock`), side push works.
+  - bullets (Raycaster on `world.colliderMeshes`, the same call weapons.js makes): ray at the trunk hits `tree-bark` at x 4.01 vs `trunkSurfaceRadius` 3.40 at y=3 plus ridge; ground ray hits `forest-floor` at y -0.11; rock ray hits `rocks` at 6.6 m; root ray hits `tree-bark` at 4.11 m (root radius 0.56 m); real pistol shot on the trunk: shot count +1, ammo 12 -> 11, first world hit `tree-bark` at 12.3 m.
+  - climb with E on the real trunk: grab, W climbs y 2.96 -> 4.56, climb offset 0.30 m from the bark, Space drops; glide from the start bough still works and releases to tuck.
+  - `setQuality('low')` -> 6800 blades, no grass shadow; `setQuality('high')` -> 17000 blades, shadows on.
+- Screenshots (1280x720, SwiftShader): `docs/agent-b-world-before.png` (main before this round), `docs/agent-b-world.png` (after: forest floor, grass, trunk), `docs/agent-b-world-roots.png` (after: roots and grass close up). These are downscaled palette PNGs to keep the repo light; full 1280x720 captures stay out of git.
+- Not tested: real GPU frame rate and the actual feel of collision on a real GPU/with a mouse (only headless software rendering and scripted input). Agent A's branch `agent-a/model-menu` was not on the remote during this work (only `agent-a/world-movement`), so I did not read or integrate it; `src/main.js` was not touched and no wiring change is needed.
+
+## Still rough / known limits
+- Grass is dense near the trunk and along the clearing, but from the start bough the far floor (beyond ~20 m) reads as sparse blades over leaf litter, not a continuous carpet. On a low-end GPU the 17k blades + grass shadow pass are the main new cost; call `world.setQuality('low')` from the settings toggle if needed.
+- Leaf cluster cards and ferns are still flat alpha-tested cards (not solid), by design.
+- The bark texture's vertical plates are still quite bold/stripey up close; it reads as stylised bark, not a photo scan.
+- Collision is analytic against tubes/discs/domes, not per-triangle: boughs use a round tube radius at the side (the real flattened D profile is a little wider at the very top), pads use `0.95 * r`, rocks use a narrower dome approximation. The trunk is exact. Landing on the outer 38 % of a bough (between 0.62 r and r) slides off instead of letting you stand there, same as the walkable width before.
+- Climbing, mantling and gliding tuning were not changed; the only climb change is that the trunk offset now follows the lobed surface.
+- The `aoMap` on bark uses channel 0 (UV); if an older three.js build is used without `channel`, it would fall back to uv1/absent - the project is pinned to r170.
+- Old screenshots in `docs/agent-b-screenshot.png` are from round 1 (character/combat) and were not redone.
+
+---
+
 # Agent B notes: character, combat, effects, UI, audio
 
 Branch: `agent-b/character-combat`. Owner: Agent B. Files: `index.html`, `src/character/**`, `src/combat/**`, `src/ui/**`, `docs/agent-b-notes.md`, `docs/agent-b-screenshot.png`.

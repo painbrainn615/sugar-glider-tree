@@ -1,35 +1,42 @@
 /**
- * The giant tree world (owned by Agent A).
+ * The giant tree world (owned by Agent A, world polish round).
  *
  * createWorld(scene) builds one huge stylized tree as the entire play space:
  *  - trunk with buttress roots, ridge relief, knots and moss
- *  - 5 tiers of spreading walkable boughs (15 branches) plus crown pad
- *  - twig side pads, mossy tip pads, dense instanced leaf clusters, background forest
- *  - analytic collision helpers for the player controller and camera
- *  - colliderMeshes for bullet raycasts
+ *  - 5 tiers of spreading walkable boughs (15 branches) plus crown pad and twig side pads
+ *  - buttress roots on the forest floor (walkable on top, solid from the side)
+ *  - mossy boulders and stones with collision, hanging vines
+ *  - dense instanced 3D grass on the forest floor (wind sway, thins with distance)
+ *  - dense instanced leaf clusters, ferns, background forest with bark texture
+ *  - analytic collision helpers for the player controller and camera:
+ *      resolvePlayerCollision(pos, vel, radius, height, stepUp)  // solid trunk / boughs / roots / pads / rocks
+ *      groundAt(x, z, fromY, out)                                // walkable tops
+ *      getCameraDistance(...), trunkRadiusAt(y), trunkSurfaceRadius(theta, y), ...
+ *  - colliderMeshes for bullet raycasts: bark (trunk + boughs + roots + twigs), pads, ground, rocks
+ *
+ * Everything is still procedural and in code (no network assets), so the offline single-file build works.
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  makeBarkTextures, makeMossTextures, makeGroundTextures,
+  makeBarkTextures, makeMossTextures, makeGroundTextures, makeRockTextures,
   makeLeafClusterTexture, makeSingleLeafTexture, seededRandom, fbm,
 } from '../core/textures.js';
 import { clamp, lerp, smoothstep } from '../core/util.js';
+import { createGrass } from './grass.js';
+import { createCollision } from './collision.js';
 
-export const FLOOR_RADIUS = 46;
-export const TRUNK_TOP = 34.2;
-export const CROWN_Y = 34.35;
-export const TOP_K = 0.853;   // top surface height as a fraction of branch radius
-export const WALK_HALF = 0.62; // walkable half width as a fraction of branch radius
+import {
+  FLOOR_RADIUS, TRUNK_TOP, CROWN_Y, TOP_K, WALK_HALF, trunkRadiusAt, trunkSurfaceRadius,
+  buildSweepGeometry, frameSamples, buildPadGeometry, buildTrunkGeometry, buildRockGeometry, addWind,
+} from './geometry.js';
+
+export { FLOOR_RADIUS, TRUNK_TOP, CROWN_Y, TOP_K, WALK_HALF, trunkRadiusAt, trunkSurfaceRadius } from './geometry.js';
+
+export const GRASS_COUNT = 17000;
 
 const DEG = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0);
-
-/** Trunk radius (before buttress lobes) at height y. */
-export function trunkRadiusAt(y) {
-  const t = clamp(y / TRUNK_TOP, 0, 1);
-  return 1.5 + 1.9 * Math.pow(1 - t, 1.15) + 1.55 * Math.exp(-y * 0.5);
-}
 
 export const TIER_Y = [0, 6, 12, 18, 24, 30, CROWN_Y];
 
@@ -52,188 +59,6 @@ const BRANCH_SPECS = [
   { tier: 5, deg: 275, len: 9.0, y: 30.0, rise: 1.0, r0: 0.72, r1: 0.4, padR: 1.2 },
 ];
 const ROOT_DEGS = [8, 48, 92, 138, 182, 224, 262, 303, 342];
-const KNOTS = [
-  { y: 8.6, th: 0.95, s: 1.0 },
-  { y: 16.4, th: 3.85, s: 0.85 },
-  { y: 23.4, th: 2.25, s: 0.8 },
-  { y: 28.6, th: 5.3, s: 0.75 },
-];
-
-/* ------------------------------------------------------------- geometry */
-
-/**
- * Sweep a tapered tube along samples with a "D" profile (flattened top) for branches/roots,
- * or a round profile for twigs. Side = up x tangent so triangle winding faces outward.
- */
-function buildSweepGeometry(samples, radialSeg, opts = {}) {
-  const { flatten = false, ridgeAmp = 0.055, uRep = 2.0, vScale = 0.42, seed = 0 } = opts;
-  const count = samples.length;
-  const cols = radialSeg + 1;
-  const positions = new Float32Array(count * cols * 3);
-  const uvs = new Float32Array(count * cols * 2);
-  const indices = [];
-  let pi = 0, ui = 0;
-  for (let i = 0; i < count; i++) {
-    const s = samples[i];
-    for (let j = 0; j < cols; j++) {
-      const phi = (j / radialSeg) * Math.PI * 2;
-      const c = Math.cos(phi), sn = Math.sin(phi);
-      const r = s.r * (1 + ridgeAmp * Math.sin(phi * 3 + i * 0.55 + seed) + ridgeAmp * 0.5 * Math.sin(phi * 7 - i * 0.35 + seed * 2.1));
-      let yOff = c * r, wOff = sn * r;
-      if (flatten) {
-        const top = s.r * TOP_K;
-        if (yOff > top) {
-          yOff = top + (yOff - top) * 0.08;
-          wOff *= 1 + 0.1 * smoothstep(0.35, 0.9, c);
-        }
-      }
-      positions[pi++] = s.pos.x + s.side.x * wOff + s.up.x * yOff;
-      positions[pi++] = s.pos.y + s.side.y * wOff + s.up.y * yOff;
-      positions[pi++] = s.pos.z + s.side.z * wOff + s.up.z * yOff;
-      uvs[ui++] = (j / radialSeg) * uRep;
-      uvs[ui++] = s.dist * vScale;
-    }
-  }
-  for (let i = 0; i < count - 1; i++) {
-    for (let j = 0; j < radialSeg; j++) {
-      const a = i * cols + j, b = (i + 1) * cols + j, c = a + 1, d = b + 1;
-      indices.push(a, b, c, b, d, c);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  g.setIndex(indices);
-  g.computeVertexNormals();
-  return g;
-}
-
-function frameSamples(curve, K, radiusFn) {
-  const samples = [];
-  let acc = 0, prev = null;
-  for (let i = 0; i <= K; i++) {
-    const t = i / K;
-    const pos = curve.getPointAt(t);
-    const tan = curve.getTangentAt(t).normalize();
-    const side = new THREE.Vector3().crossVectors(UP, tan).normalize();
-    const up = new THREE.Vector3().crossVectors(tan, side).normalize();
-    if (prev) acc += pos.distanceTo(prev);
-    prev = pos;
-    samples.push({ pos, tan, side, up, dist: acc, r: radiusFn(t), t });
-  }
-  return samples;
-}
-
-/** Mossy pad: lathe profile from bottom centre, around the rim, to the domed top centre. */
-function buildPadGeometry(cx, cy, cz, R, seed, thickness = 0.5, topOnly = false) {
-  const segsA = 30;
-  const rnd = seededRandom(seed);
-  const ph0 = rnd() * 6.28, ph1 = rnd() * 6.28, ph2 = rnd() * 6.28;
-  let prof = [
-    [0.0, -thickness], [0.45, -thickness * 0.94], [0.82, -thickness * 0.72], [0.965, -thickness * 0.38],
-    [1.0, -0.06], [0.985, 0.0], [0.9, 0.02], [0.72, 0.045], [0.45, 0.065], [0.2, 0.075], [0.0, 0.08],
-  ];
-  if (topOnly) prof = prof.slice(6).map(([rf, y]) => [rf * 0.985, y + 0.012]);
-  const cols = segsA + 1, rows = prof.length;
-  const positions = new Float32Array(rows * cols * 3);
-  const uvs = new Float32Array(rows * cols * 2);
-  const indices = [];
-  let pi = 0, ui = 0;
-  for (let i = 0; i < rows; i++) {
-    const [rf, yOff] = prof[i];
-    for (let j = 0; j < cols; j++) {
-      const a = (j / segsA) * Math.PI * 2;
-      const edge = 1 + 0.07 * Math.sin(a * 3 + ph0) + 0.05 * Math.sin(a * 5 + ph1) + 0.03 * Math.sin(a * 9 + ph2);
-      const rr = rf * R * edge;
-      positions[pi++] = cx + Math.cos(a) * rr;
-      positions[pi++] = cy + yOff;
-      positions[pi++] = cz + Math.sin(a) * rr;
-      uvs[ui++] = (j / segsA) * 3.0;
-      uvs[ui++] = i * 0.18;
-    }
-  }
-  for (let i = 0; i < rows - 1; i++) {
-    for (let j = 0; j < segsA; j++) {
-      const a = i * cols + j, b = (i + 1) * cols + j, c = a + 1, d = b + 1;
-      indices.push(a, b, c, b, d, c);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  g.setIndex(indices);
-  g.computeVertexNormals();
-  return g;
-}
-
-/** Trunk with buttress lobes, vertical ridge relief and knot bulges. */
-function buildTrunkGeometry() {
-  const rows = 96, radial = 72;
-  const cols = radial + 1;
-  const positions = new Float32Array(rows * cols * 3);
-  const uvs = new Float32Array(rows * cols * 2);
-  const indices = [];
-  let pi = 0, ui = 0;
-  for (let i = 0; i < rows; i++) {
-    const y = (i / (rows - 1)) * TRUNK_TOP;
-    const baseR = trunkRadiusAt(y);
-    const butt = Math.exp(-y * 0.5);
-    for (let j = 0; j < cols; j++) {
-      const a = (j / radial) * Math.PI * 2;
-      const th = a;
-      const ridge = 0.085 * Math.sin(th * 9 + 0.7 * Math.sin(y * 0.45)) + 0.05 * Math.sin(th * 15 + y * 0.3 + 1.7)
-        + 0.03 * Math.sin(th * 23 - y * 0.5) + 0.02 * Math.sin(th * 37 + y * 0.9);
-      let r = baseR * (1 + ridge);
-      r += butt * 1.35 * (0.5 + 0.5 * Math.cos(th * 9 + 0.55 * Math.sin(y * 0.4) + 0.12 * y));
-      for (let k = 0; k < KNOTS.length; k++) {
-        const kn = KNOTS[k];
-        let dth = th - kn.th;
-        dth = Math.atan2(Math.sin(dth), Math.cos(dth));
-        const dx = dth * baseR, dy = (y - kn.y) / kn.s;
-        const g = Math.exp(-((dx * dx) / 0.55 + (dy * dy) / 1.1));
-        r += kn.s * 0.95 * g;
-      }
-      positions[pi++] = Math.cos(th) * r;
-      positions[pi++] = y;
-      positions[pi++] = Math.sin(th) * r;
-      uvs[ui++] = (j / radial) * 9.0;
-      uvs[ui++] = y / 4.2;
-    }
-  }
-  for (let i = 0; i < rows - 1; i++) {
-    for (let j = 0; j < radial; j++) {
-      const a = i * cols + j, b = (i + 1) * cols + j, c = a + 1, d = b + 1;
-      indices.push(a, b, c, b, d, c);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  g.setIndex(indices);
-  g.computeVertexNormals();
-  return g;
-}
-
-/** Wind sway injected into leaf materials (cheap vertex shader, no per-frame CPU work). */
-function addWind(material, uTime, strength, key) {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uTime;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          float windPhase = instanceMatrix[3][0] * 0.37 + instanceMatrix[3][2] * 0.29 + instanceMatrix[3][1] * 0.21;
-        #else
-          float windPhase = 0.0;
-        #endif
-        float windK = clamp(transformed.y + 0.55, 0.0, 2.0);
-        transformed.x += (sin(uTime * 1.25 + windPhase) * ${strength.toFixed(3)} + sin(uTime * 3.1 + windPhase * 1.7) * ${(strength * 0.35).toFixed(3)}) * windK;
-        transformed.z += cos(uTime * 1.05 + windPhase * 1.3) * ${(strength * 0.6).toFixed(3)} * windK;
-        transformed.y += sin(uTime * 1.9 + windPhase * 2.1) * ${(strength * 0.3).toFixed(3)} * windK;
-      `);
-  };
-  material.customProgramCacheKey = () => 'glider-wind-' + key;
-}
 
 /* ----------------------------------------------------------------- world */
 
@@ -243,27 +68,39 @@ export function createWorld(scene) {
   root.name = 'tree-world';
   scene.add(root);
 
-  /* ---------- materials ---------- */
+  /* ---------- procedural textures (all generated in code) ---------- */
   const barkTex = makeBarkTextures(1024);
-  const mossTex = makeMossTextures(256);
-  const groundTex = makeGroundTextures(512);
+  const mossTex = makeMossTextures(512);
+  const groundTex = makeGroundTextures(1024);
+  const rockTex = makeRockTextures(512);
+  const leafTex = makeLeafClusterTexture(512);
+  const singleLeafTex = makeSingleLeafTexture(128);
   groundTex.map.repeat.set(13, 13);
   groundTex.normalMap.repeat.set(13, 13);
   groundTex.roughnessMap.repeat.set(13, 13);
-  const leafTex = makeLeafClusterTexture(512);
-  const singleLeafTex = makeSingleLeafTexture(128);
+  if (barkTex.aoMap) barkTex.aoMap.channel = 0;
 
+  /* ---------- materials ---------- */
   const barkMat = new THREE.MeshStandardMaterial({
-    map: barkTex.map, normalMap: barkTex.normalMap, roughnessMap: barkTex.roughnessMap,
-    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.5, 1.5), envMapIntensity: 0.7,
+    map: barkTex.map, normalMap: barkTex.normalMap, roughnessMap: barkTex.roughnessMap, aoMap: barkTex.aoMap,
+    aoMapIntensity: 0.85, roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.8, 1.8), envMapIntensity: 0.7,
   });
   const mossMat = new THREE.MeshStandardMaterial({
-    map: mossTex.map, normalMap: mossTex.normalMap, roughness: 0.95, metalness: 0.0,
-    normalScale: new THREE.Vector2(1.25, 1.25), envMapIntensity: 0.55,
+    map: mossTex.map, normalMap: mossTex.normalMap, roughnessMap: mossTex.roughnessMap, roughness: 1.0, metalness: 0.0,
+    normalScale: new THREE.Vector2(1.5, 1.5), envMapIntensity: 0.55,
   });
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex.map, normalMap: groundTex.normalMap, roughnessMap: groundTex.roughnessMap,
-    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.2, 1.2), envMapIntensity: 0.5,
+    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.45, 1.45), envMapIntensity: 0.5,
+  });
+  const rockMat = new THREE.MeshStandardMaterial({
+    map: rockTex.map, normalMap: rockTex.normalMap, roughnessMap: rockTex.roughnessMap,
+    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.5, 1.5), envMapIntensity: 0.6,
+  });
+  const vineMat = new THREE.MeshStandardMaterial({
+    map: mossTex.map, normalMap: mossTex.normalMap, roughnessMap: mossTex.roughnessMap,
+    color: new THREE.Color(0x8f9c62), roughness: 1.0, metalness: 0.0,
+    normalScale: new THREE.Vector2(1.2, 1.2), envMapIntensity: 0.4,
   });
   const uTime = { value: 0 };
   const leafMat = new THREE.MeshStandardMaterial({
@@ -282,11 +119,12 @@ export function createWorld(scene) {
   });
 
   /* ---------- analytic collision data ---------- */
-  const branches = [];      // real branches (walkable + climbable)
-  const roots = [];         // root boughs (walkable only)
-  const pads = [];          // walkable discs {x, z, y, r, crown}
+  const branches = [];      // real branches (walkable + climbable + solid)
+  const roots = [];         // root boughs (walkable + solid)
+  const pads = [];          // walkable discs {x, z, y, r, th, crown}
+  const rocks = [];         // boulders {x, z, y, r, cy, ry}
   const camSpheres = [];    // x,y,z,r flat list for camera collision
-  const barkGeos = [], padGeos = [], padMossGeos = [];
+  const barkGeos = [], padGeos = [], padMossGeos = [], rockGeos = [], vineGeos = [];
   const mossBlobData = [];  // {x,y,z,sx,sy,sz,ry}
   const leafCards = [];     // {x,y,z,s,ry,rx,rz}
 
@@ -294,7 +132,7 @@ export function createWorld(scene) {
   barkGeos.push(buildTrunkGeometry());
 
   /* ---------- pads geometry for crown ---------- */
-  pads.push({ x: 0, z: 0, y: CROWN_Y, r: 2.05, crown: true });
+  pads.push({ x: 0, z: 0, y: CROWN_Y, r: 2.05, th: 0.6, crown: true });
   padGeos.push(buildPadGeometry(0, CROWN_Y, 0, 2.05, 9001, 0.6, false));
   padMossGeos.push(buildPadGeometry(0, CROWN_Y, 0, 2.05, 9001, 0.6, true));
   camSpheres.push(0, CROWN_Y, 0, 2.3);
@@ -318,15 +156,16 @@ export function createWorld(scene) {
     const radiusFn = (t) => lerp(spec.r0, spec.r1, Math.pow(t, 0.85)) * (1 + 0.3 * Math.exp(-t * 14)) * (1 + 0.045 * Math.sin(t * 9 + seed));
     const K = 20;
     const samples = frameSamples(curve, K, radiusFn);
-    barkGeos.push(buildSweepGeometry(samples, 14, { flatten: true, uRep: 2.0, vScale: 0.42, ridgeAmp: 0.055, seed }));
+    barkGeos.push(buildSweepGeometry(samples, 14, { flatten: true, uRep: 3.0, vScale: 0.5, ridgeAmp: 0.055, seed }));
 
     const n = K + 1;
     const wx = new Float32Array(n), wz = new Float32Array(n), wy = new Float32Array(n), wh = new Float32Array(n);
-    const wr = new Float32Array(n);
+    const wr = new Float32Array(n), cy = new Float32Array(n), cr = new Float32Array(n);
     let mantle = null;
     for (let i = 0; i < n; i++) {
       const s = samples[i];
       wx[i] = s.pos.x; wz[i] = s.pos.z;
+      cy[i] = s.pos.y; cr[i] = s.r;
       wy[i] = s.pos.y + s.r * TOP_K;
       wh[i] = s.r * WALK_HALF;
       wr[i] = s.r;
@@ -336,14 +175,14 @@ export function createWorld(scene) {
     const tipS = samples[K];
     const padX = tipS.pos.x + dx * 0.12, padZ = tipS.pos.z + dz * 0.12;
     const padY = tipS.pos.y + tipS.r * TOP_K + 0.03;
-    pads.push({ x: padX, z: padZ, y: padY, r: spec.padR, crown: false });
+    pads.push({ x: padX, z: padZ, y: padY, r: spec.padR, th: 0.46, crown: false });
     padGeos.push(buildPadGeometry(padX, padY, padZ, spec.padR, 500 + b, 0.46, false));
     padMossGeos.push(buildPadGeometry(padX, padY, padZ, spec.padR, 500 + b, 0.46, true));
     camSpheres.push(padX, padY - 0.05, padZ, spec.padR * 0.95);
 
     branches.push({
       tier: spec.tier, angle: th, baseY: by, rStart, dx, dz,
-      n, x: wx, z: wz, y: wy, hw: wh, r: wr,
+      n, x: wx, z: wz, y: wy, hw: wh, r: wr, cy, cr,
       tip: { x: tipS.pos.x, y: padY, z: tipS.pos.z },
       pad: { x: padX, z: padZ, y: padY, r: spec.padR },
       mantle: mantle || { x: samples[6].pos.x, y: wy[6], z: samples[6].pos.z },
@@ -396,7 +235,7 @@ export function createWorld(scene) {
       const offD = 1.55;
       const tx = wx[i] + ox * offD, tz = wz[i] + oz * offD;
       const ty = wy[i] + 0.14;
-      pads.push({ x: tx, z: tz, y: ty, r: 1.1, crown: false });
+      pads.push({ x: tx, z: tz, y: ty, r: 1.1, th: 0.38, crown: false });
       padGeos.push(buildPadGeometry(tx, ty, tz, 1.1, 800 + b, 0.38, false));
       padMossGeos.push(buildPadGeometry(tx, ty, tz, 1.1, 800 + b, 0.38, true));
       const twigCurve = new THREE.CatmullRomCurve3([
@@ -405,12 +244,36 @@ export function createWorld(scene) {
         new THREE.Vector3(tx, ty - 0.22, tz),
       ]);
       const twSamples = frameSamples(twigCurve, 8, (t) => lerp(0.24, 0.13, t));
-      barkGeos.push(buildSweepGeometry(twSamples, 8, { flatten: false, uRep: 1.0, vScale: 0.6, ridgeAmp: 0.03, seed: b }));
+      barkGeos.push(buildSweepGeometry(twSamples, 8, { flatten: false, uRep: 1.0, vScale: 0.7, ridgeAmp: 0.03, seed: b }));
       camSpheres.push(tx, ty - 0.05, tz, 1.0);
       mossBlobData.push({ x: tx, y: ty + 0.04, z: tz, sx: 0.55, sy: 0.09, sz: 0.5, ry: rnd() * 3 });
       // a few leaves around the side pad
       for (let k = 0; k < 2; k++) {
         leafCards.push({ x: tx + (rnd() - 0.5) * 1.4, y: ty + 0.6 + rnd() * 0.6, z: tz + (rnd() - 0.5) * 1.4, s: 1.5 + rnd() * 0.7, ry: rnd() * 6.28, rx: (rnd() - 0.5) * 0.9, rz: (rnd() - 0.5) * 0.7 });
+      }
+
+      /* hanging vines from the underside of this bough */
+      const vineCount = 4;
+      for (let v = 0; v < vineCount; v++) {
+        const vi = 4 + ((rnd() * 12) | 0);
+        const vs = samples[vi];
+        const sideSign = rnd() < 0.5 ? -1 : 1;
+        const sx = vs.pos.x + vs.side.x * vs.r * 0.55 * sideSign;
+        const sz = vs.pos.z + vs.side.z * vs.r * 0.55 * sideSign;
+        const sy = vs.pos.y - vs.r * 0.78;
+        const drop = 1.6 + rnd() * 3.4;
+        const sway = (rnd() - 0.5) * 0.7;
+        const vCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(sx, sy, sz),
+          new THREE.Vector3(sx + sway * 0.25, sy - drop * 0.35, sz + sway * 0.2),
+          new THREE.Vector3(sx + sway * 0.7, sy - drop * 0.7, sz - sway * 0.25),
+          new THREE.Vector3(sx + sway, sy - drop, sz - sway * 0.5),
+        ]);
+        const vSamples = frameSamples(vCurve, 8, (t) => lerp(0.045, 0.016, t));
+        vineGeos.push(buildSweepGeometry(vSamples, 5, { flatten: false, uRep: 1.0, vScale: 1.2, ridgeAmp: 0.08, seed: v + b * 3 }));
+        const vEnd = vCurve.getPointAt(1);
+        leafCards.push({ x: vEnd.x, y: vEnd.y - 0.15, z: vEnd.z, s: 0.55 + rnd() * 0.35, ry: rnd() * 6.28, rx: (rnd() - 0.5) * 0.8, rz: (rnd() - 0.5) * 0.8 });
+        leafCards.push({ x: vEnd.x + sway * 0.3, y: vEnd.y + drop * 0.28, z: vEnd.z - sway * 0.2, s: 0.45 + rnd() * 0.3, ry: rnd() * 6.28, rx: (rnd() - 0.5) * 0.8, rz: (rnd() - 0.5) * 0.8 });
       }
     }
   }
@@ -429,16 +292,18 @@ export function createWorld(scene) {
     ], false, 'centripetal', 0.5);
     const r0 = 1.05 + 0.12 * Math.sin(r * 3.3), r1 = 0.28;
     const samples = frameSamples(curve, 14, (t) => lerp(r0, r1, Math.pow(t, 0.8)) * (1 + 0.3 * Math.exp(-t * 10)));
-    barkGeos.push(buildSweepGeometry(samples, 10, { flatten: true, uRep: 1.4, vScale: 0.4, ridgeAmp: 0.05, seed: r * 0.7 }));
+    barkGeos.push(buildSweepGeometry(samples, 10, { flatten: true, uRep: 2.0, vScale: 0.45, ridgeAmp: 0.05, seed: r * 0.7 }));
 
     const n = samples.length;
     const wx = new Float32Array(n), wz = new Float32Array(n), wy = new Float32Array(n), wh = new Float32Array(n);
+    const cy = new Float32Array(n), cr = new Float32Array(n);
     for (let i = 0; i < n; i++) {
       const s = samples[i];
       wx[i] = s.pos.x; wz[i] = s.pos.z; wy[i] = s.pos.y + s.r * TOP_K; wh[i] = s.r * WALK_HALF;
+      cy[i] = s.pos.y; cr[i] = s.r;
       if (i % 2 === 0) camSpheres.push(s.pos.x, s.pos.y, s.pos.z, s.r + 0.25);
     }
-    roots.push({ n, x: wx, z: wz, y: wy, hw: wh });
+    roots.push({ n, x: wx, z: wz, y: wy, hw: wh, cy, cr });
     // moss on the roots near the trunk
     for (let i = 2; i < 9; i += 2) {
       const s = samples[i];
@@ -446,11 +311,53 @@ export function createWorld(scene) {
     }
   }
 
+  /* ---------- boulders and stones (solid, walkable tops, bullet colliders) ---------- */
+  {
+    const specs = [];
+    // a few larger mossy boulders in the mid ring
+    const bigAngles = [0.7, 2.15, 3.55, 4.9, 5.75];
+    for (let i = 0; i < bigAngles.length; i++) {
+      const a = bigAngles[i] + (rnd() - 0.5) * 0.3;
+      const rr = 9.5 + rnd() * 9.0;
+      const rad = 1.05 + rnd() * 0.75;
+      specs.push({ x: Math.cos(a) * rr, z: Math.sin(a) * rr, r: rad, h: rad * (0.75 + rnd() * 0.35), aspect: 0.82 + rnd() * 0.32, seed: 10 + i });
+    }
+    // smaller stones scattered over the floor
+    for (let i = 0; i < 16; i++) {
+      const a = rnd() * Math.PI * 2;
+      const rr = 6.6 + Math.pow(rnd(), 0.8) * 20;
+      const rad = 0.32 + rnd() * 0.5;
+      specs.push({ x: Math.cos(a) * rr, z: Math.sin(a) * rr, r: rad, h: rad * (0.7 + rnd() * 0.5), aspect: 0.8 + rnd() * 0.4, seed: 40 + i });
+    }
+    for (let i = 0; i < specs.length; i++) {
+      const sp = specs[i];
+      const baseY = -0.08;
+      // keep clear of the trunk and of other big rocks
+      if (Math.hypot(sp.x, sp.z) < 6.4) { sp.x *= 1.6; sp.z *= 1.6; }
+      let ok = true;
+      for (const o of rocks) {
+        const dd = Math.hypot(sp.x - o.x, sp.z - o.z);
+        if (dd < sp.r + o.r + 0.7) { ok = false; break; }
+      }
+      if (!ok) continue;
+      const ry = sp.h * 0.58;
+      const cy = baseY + sp.h * 0.42;
+      const cosA = Math.cos(rnd() * 6.28), sinA = Math.sin(rnd() * 6.28);
+      const geo = buildRockGeometry({ x: sp.x, z: sp.z, r: sp.r, ry, cy, aspect: sp.aspect, seed: sp.seed, cosA, sinA });
+      rockGeos.push(geo);
+      rocks.push({ x: sp.x, z: sp.z, y: baseY, r: sp.r, cy, ry });
+      camSpheres.push(sp.x, cy, sp.z, sp.r * 0.95 + 0.2);
+      if (sp.r > 0.7) {
+        mossBlobData.push({ x: sp.x + (rnd() - 0.5) * sp.r * 0.5, y: cy + ry * 0.86, z: sp.z + (rnd() - 0.5) * sp.r * 0.5, sx: sp.r * 0.42, sy: 0.09, sz: sp.r * 0.38, ry: rnd() * 3 });
+      }
+    }
+  }
+
   /* ---------- moss patches on the trunk + forest floor ---------- */
   for (let i = 0; i < 54; i++) {
     const y = 0.4 + Math.pow(rnd(), 1.25) * 29.5;
     const a = rnd() * Math.PI * 2;
-    const rr = trunkRadiusAt(y) + 0.03;
+    const rr = trunkSurfaceRadius(a, y) + 0.02;
     const w = 0.34 + rnd() * 0.5;
     mossBlobData.push({ x: Math.cos(a) * rr, y, z: Math.sin(a) * rr, sx: w, sy: w * (1.1 + rnd() * 0.7), sz: 0.2 + rnd() * 0.1, ry: Math.PI / 2 - a });
   }
@@ -502,6 +409,23 @@ export function createWorld(scene) {
   padMossMesh.receiveShadow = true;
   root.add(padMossMesh);
   for (const gg of padMossGeos) gg.dispose();
+
+  const rockMesh = new THREE.Mesh(mergeGeometries(rockGeos, false), rockMat);
+  rockMesh.name = 'rocks';
+  rockMesh.castShadow = true;
+  rockMesh.receiveShadow = true;
+  root.add(rockMesh);
+  for (const gg of rockGeos) gg.dispose();
+
+  let vineMesh = null;
+  if (vineGeos.length) {
+    vineMesh = new THREE.Mesh(mergeGeometries(vineGeos, false), vineMat);
+    vineMesh.name = 'vines';
+    vineMesh.castShadow = true;
+    vineMesh.receiveShadow = true;
+    root.add(vineMesh);
+    for (const gg of vineGeos) gg.dispose();
+  }
 
   /* ---------- moss blobs (instanced) ---------- */
   {
@@ -564,6 +488,7 @@ export function createWorld(scene) {
     mesh.castShadow = true;
     mesh.receiveShadow = false;
     const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
     for (let i = 0; i < leafCards.length; i++) {
       const c = leafCards[i];
       dummy.position.set(c.x, c.y, c.z);
@@ -571,8 +496,13 @@ export function createWorld(scene) {
       dummy.scale.set(c.s, c.s, c.s);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
+      // slight per-card tint variation (yellow-green to deep green) for a less uniform canopy
+      const j = 0.78 + rnd() * 0.34;
+      tint.setRGB(j * (0.9 + rnd() * 0.2), j, j * (0.82 + rnd() * 0.22));
+      mesh.setColorAt(i, tint);
     }
     mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.frustumCulled = false;
     root.add(mesh);
     var leafMeshRef = mesh;
@@ -601,11 +531,39 @@ export function createWorld(scene) {
     root.add(mesh);
   }
 
+  /* ---------- instanced 3D grass on the forest floor ---------- */
+  let grass = null;
+  {
+    const blocked = (x, z) => {
+      const rr = Math.hypot(x, z);
+      if (rr < trunkRadiusAt(0) + 0.55) return true;
+      for (let i = 0; i < rocks.length; i++) {
+        const rk = rocks[i];
+        const dx = x - rk.x, dz = z - rk.z;
+        const rad = rk.r * 0.84;
+        if (dx * dx + dz * dz < rad * rad) return true;
+      }
+      return false;
+    };
+    grass = createGrass({ rnd, blocked, count: GRASS_COUNT, uTime });
+    root.add(grass.mesh);
+  }
+
   /* ---------- distant forest ring (instanced, eaten by fog) ---------- */
   {
-    const trunkGeo = new THREE.CylinderGeometry(0.75, 1.5, 36, 8, 1, false);
+    const trunkGeo = new THREE.CylinderGeometry(0.75, 1.5, 36, 10, 1, false);
     trunkGeo.translate(0, 18, 0);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b3a44, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.3 });
+    {
+      // wrap the bark texture around the cylinder: u around (3x), v up the 36 m trunk (16x)
+      const uv = trunkGeo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3, uv.getY(i) * 16);
+      uv.needsUpdate = true;
+    }
+    const trunkMat = new THREE.MeshStandardMaterial({
+      map: barkTex.map, normalMap: barkTex.normalMap, roughnessMap: barkTex.roughnessMap,
+      color: new THREE.Color(0x7a7888), normalScale: new THREE.Vector2(1.2, 1.2),
+      roughness: 1.0, metalness: 0.0, envMapIntensity: 0.3,
+    });
     const count = 34;
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
     trunks.name = 'far-trunks';
@@ -668,165 +626,39 @@ export function createWorld(scene) {
   // start on the middle of the first Tier 1 bough, facing the trunk (forward = +Z rotated by yaw)
   const playerStartYaw = Math.atan2(-startBranch.dx, -startBranch.dz);
 
-  /* ---------- collision helpers ---------- */
-  const scratch = { x: 0, z: 0, y: 0, hw: 0, i: 0, t: 0 };
+  /* ---------- collision helpers (see collision.js) ---------- */
+  const {
+    groundAt, branchClosest, findBranchGrab, findTrunkMantle, resolvePlayerCollision, getCameraDistance,
+  } = createCollision({ branches, roots, pads, rocks, camSpheres });
 
-  function polylineQuery(wb, x, z, out) {
-    let bestD2 = Infinity, bestY = 0, bestHw = 0, bestI = 0, bestT = 0;
-    const n = wb.n, X = wb.x, Z = wb.z, Y = wb.y, HW = wb.hw;
-    for (let i = 0; i < n - 1; i++) {
-      const ax = X[i], az = Z[i], bx = X[i + 1], bz = Z[i + 1];
-      const ex = bx - ax, ez = bz - az;
-      const l2 = ex * ex + ez * ez || 1e-6;
-      let t = ((x - ax) * ex + (z - az) * ez) / l2;
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const px = ax + ex * t, pz = az + ez * t;
-      const dx = x - px, dz = z - pz;
-      const d2 = dx * dx + dz * dz;
-      if (d2 < bestD2) {
-        bestD2 = d2; bestI = i; bestT = t;
-        bestY = Y[i] + (Y[i + 1] - Y[i]) * t;
-        bestHw = HW[i] + (HW[i + 1] - HW[i]) * t;
-        out.x = px; out.z = pz;
-      }
-    }
-    out.d2 = bestD2; out.y = bestY; out.hw = bestHw; out.i = bestI; out.t = bestT;
-    return out;
-  }
-
-  /**
-   * Highest walkable surface at (x, z) whose top is <= fromY.
-   * Writes { y, kind: 'ground'|'branch'|'root'|'pad', index } into out. y = -Infinity when nothing.
-   */
-  function groundAt(x, z, fromY, out) {
-    let best = -Infinity, kind = 'none', index = -1;
-    for (let b = 0; b < branches.length; b++) {
-      const wb = branches[b];
-      polylineQuery(wb, x, z, scratch);
-      if (scratch.d2 <= scratch.hw * scratch.hw && scratch.y <= fromY && scratch.y > best) {
-        best = scratch.y; kind = 'branch'; index = b;
-      }
-    }
-    for (let r = 0; r < roots.length; r++) {
-      const wb = roots[r];
-      polylineQuery(wb, x, z, scratch);
-      if (scratch.d2 <= scratch.hw * scratch.hw && scratch.y <= fromY && scratch.y > best) {
-        best = scratch.y; kind = 'root'; index = r;
-      }
-    }
-    for (let p = 0; p < pads.length; p++) {
-      const pd = pads[p];
-      const dx = x - pd.x, dz = z - pd.z;
-      if (dx * dx + dz * dz <= pd.r * pd.r && pd.y <= fromY && pd.y > best) {
-        best = pd.y; kind = 'pad'; index = p;
-      }
-    }
-    if (x * x + z * z <= FLOOR_RADIUS * FLOOR_RADIUS && 0 <= fromY && 0 > best) {
-      best = 0; kind = 'ground'; index = 0;
-    }
-    out.y = best; out.kind = kind; out.index = index;
-    return out;
-  }
-
-  /** Closest point on branch b's centreline in the XZ plane. out: {x,z,y,hw,i,t,d2} */
-  function branchClosest(b, x, z, out) {
-    return polylineQuery(branches[b], x, z, out);
-  }
-
-  /**
-   * Find a branch ledge that the player can grab while airborne. Player feet at (x, y, z).
-   * out: { ok, branch, i, cx, cz, topY, hw, nx, nz, dirx, dirz }
-   */
-  function findBranchGrab(x, y, z, out) {
-    let bestScore = Infinity;
-    out.ok = false;
-    const handY = y + 1.1;
-    for (let b = 0; b < branches.length; b++) {
-      const wb = branches[b];
-      polylineQuery(wb, x, z, scratch);
-      const topY = scratch.y;
-      const reach = scratch.hw + 0.85;
-      if (scratch.d2 > reach * reach) continue;
-      if (topY < handY - 2.4 || topY > y + 1.6) continue;
-      const score = Math.abs(topY - (y + 0.55)) + Math.sqrt(scratch.d2) * 0.5;
-      if (score < bestScore) {
-        bestScore = score;
-        let nx = x - scratch.x, nz = z - scratch.z;
-        const nl = Math.hypot(nx, nz);
-        if (nl < 1e-3) { nx = wb.dx; nz = wb.dz; } else { nx /= nl; nz /= nl; }
-        // tangent direction pointing outward along the branch
-        const i = Math.min(wb.n - 2, scratch.i);
-        let tx = wb.x[i + 1] - wb.x[i], tz = wb.z[i + 1] - wb.z[i];
-        const tl = Math.hypot(tx, tz) || 1;
-        out.ok = true; out.branch = b; out.i = scratch.i;
-        out.cx = scratch.x; out.cz = scratch.z; out.topY = topY; out.hw = scratch.hw;
-        out.nx = nx; out.nz = nz; out.dirx = tx / tl; out.dirz = tz / tl;
-      }
-    }
-    return out.ok;
-  }
-
-  /**
-   * Mantle target on the trunk when climbing up past a branch root.
-   * out: { ok, x, y, z, yaw }
-   */
-  function findTrunkMantle(angle, y, out) {
-    out.ok = false;
-    // crown pad
-    if (y >= CROWN_Y - 1.05) {
-      out.ok = true; out.x = Math.sin(angle) * 1.15; out.y = CROWN_Y; out.z = Math.cos(angle) * 1.15; out.yaw = angle + Math.PI;
-      return out;
-    }
-    let bestD = 0.34;
-    for (let b = 0; b < branches.length; b++) {
-      const br = branches[b];
-      if (Math.abs(br.baseY - y) > 1.15) continue;
-      // climb angle is atan2(x, z); branch angles are measured from +X
-      const ca = Math.PI / 2 - br.angle;
-      let da = Math.atan2(Math.sin(angle - ca), Math.cos(angle - ca));
-      da = Math.abs(da);
-      if (da < bestD) {
-        bestD = da;
-        out.ok = true; out.x = br.mantle.x; out.y = br.mantle.y; out.z = br.mantle.z;
-        out.yaw = Math.atan2(br.dx, br.dz); // face outward along the branch
-      }
-    }
-    return out.ok;
-  }
-
-  /**
-   * Distance the camera can move from (ox,oy,oz) along (dx,dy,dz) before hitting
-   * the trunk, a branch, a root or the ground. Cheap sphere-march over sampled nodes.
-   */
-  function getCameraDistance(ox, oy, oz, dx, dy, dz, maxDist) {
-    const step = 0.28;
-    let hit = maxDist;
-    for (let d = 0.5; d <= maxDist; d += step) {
-      const px = ox + dx * d, py = oy + dy * d, pz = oz + dz * d;
-      let blocked = false;
-      if (py < 0.3) blocked = true;
-      if (!blocked && py < TRUNK_TOP + 0.5) {
-        const tr = trunkRadiusAt(py < 0 ? 0 : py) + 0.45;
-        if (px * px + pz * pz < tr * tr) blocked = true;
-      }
-      if (!blocked) {
-        for (let i = 0; i < camSpheres.length; i += 4) {
-          const ax = px - camSpheres[i], ay = py - camSpheres[i + 1], az = pz - camSpheres[i + 2];
-          const rr = camSpheres[i + 3];
-          if (ax * ax + ay * ay + az * az < rr * rr) { blocked = true; break; }
-        }
-      }
-      if (blocked) { hit = d - step; break; }
-    }
-    return Math.max(0.55, hit);
-  }
-
-  /* ---------- anisotropy / update ---------- */
+  /* ---------- anisotropy / quality / update ---------- */
   function setAnisotropy(max) {
     const a = Math.max(1, Math.min(max || 8, 16));
-    const texes = [barkTex.map, barkTex.normalMap, barkTex.roughnessMap, mossTex.map, mossTex.normalMap,
-      groundTex.map, groundTex.normalMap, groundTex.roughnessMap, leafTex, singleLeafTex];
+    const texes = [
+      barkTex.map, barkTex.normalMap, barkTex.roughnessMap, barkTex.aoMap,
+      mossTex.map, mossTex.normalMap, mossTex.roughnessMap,
+      groundTex.map, groundTex.normalMap, groundTex.roughnessMap,
+      rockTex.map, rockTex.normalMap, rockTex.roughnessMap, leafTex, singleLeafTex,
+    ];
     for (const t of texes) if (t) { t.anisotropy = a; t.needsUpdate = true; }
+  }
+
+  /**
+   * Optional quality hook for Agent A's settings toggle. Accepts 'low' | 'medium' | 'high',
+   * a number 0..2, or an object { level | quality, shadows }.
+   * It only scales grass density / grass shadow and rock shadows; nothing else changes.
+   */
+  function setQuality(q) {
+    let level = 2;
+    if (typeof q === 'string') level = q === 'low' ? 0 : q === 'medium' ? 1 : 2;
+    else if (typeof q === 'number') level = clamp(q, 0, 2);
+    else if (q && typeof q === 'object') {
+      level = q.level !== undefined ? q.level : (q.quality !== undefined ? (typeof q.quality === 'string' ? (q.quality === 'low' ? 0 : q.quality === 'medium' ? 1 : 2) : q.quality) : 2);
+      if (q.shadows != null) level = Math.min(level, q.shadows === false || q.shadows === 0 ? 0 : 2);
+    }
+    if (grass && grass.setQuality) grass.setQuality(level);
+    if (rockMesh) rockMesh.castShadow = level >= 1;
+    return level;
   }
 
   function update(dt, time) {
@@ -838,7 +670,10 @@ export function createWorld(scene) {
   }
 
   /* ---------- colliderMeshes for bullets ---------- */
-  const colliderMeshes = [barkMesh, padMesh, groundMeshRef];
+  // Every solid visual surface: bark (trunk + boughs + roots + twigs), ledge pads, forest floor, rocks.
+  // Thin leaf cards and vines are not bullet blockers (shots pass through foliage like real leaves).
+  const colliderMeshes = [barkMesh, padMesh, groundMeshRef, rockMesh];
+  void vineMesh;
 
   const world = {
     root,
@@ -854,15 +689,24 @@ export function createWorld(scene) {
     branches,
     roots,
     pads,
-    materials: { barkMat, mossMat, groundMat, leafMat, fernMat, farLeafMat },
-    textures: { barkTex, mossTex, groundTex, leafTex, singleLeafTex },
+    rocks,
+    grass,
+    playerRadius: 0.34,
+    playerHeight: 1.55,
+    stepUp: 0.55,
+    materials: { barkMat, mossMat, groundMat, rockMat, vineMat, leafMat, fernMat, farLeafMat },
+    textures: { barkTex, mossTex, groundTex, rockTex, leafTex, singleLeafTex },
     trunkRadiusAt,
+    trunkSurfaceRadius,
     groundAt,
     branchClosest,
     findBranchGrab,
     findTrunkMantle,
+    resolvePlayerCollision,
+    collidePlayer: resolvePlayerCollision,
     getCameraDistance,
     setAnisotropy,
+    setQuality,
     update,
   };
   return world;
