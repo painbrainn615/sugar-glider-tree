@@ -100,6 +100,7 @@ function frame(now) {
     if (ev.jumped && audio.jump) audio.jump();
     if (ev.landed && audio.land) audio.land();
     if (ev.grabbed && audio.climb) audio.climb();
+    ev.jumped = 0; ev.landed = 0;
     if (pstate.gliding !== prevGliding && audio.glide) audio.glide(pstate.gliding);
     if (pstate.sprinting !== prevSprinting && audio.sprintWind) audio.sprintWind(pstate.sprinting);
     prevGliding = pstate.gliding;
@@ -127,6 +128,7 @@ function frame(now) {
       gliding: pstate.gliding,
       sprinting: pstate.sprinting,
       hint: hint,
+      reloading: cstate.reloading,
     });
 
     if (targets.remaining === 0) {
