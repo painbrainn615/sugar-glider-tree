@@ -76,25 +76,111 @@
   <div id="hint"></div>
 </div>
 
-<!-- start / win screen -->
-<div id="screen">
+<!-- main menu / win screen / settings -->
+<div id="screen" class="menu-mode">
+  <div id="screen-glow" aria-hidden="true"></div>
+  <div id="screen-spores" aria-hidden="true"></div>
+
   <div id="screen-card">
     <div class="screen-eyebrow">A canopy shooter</div>
     <div id="screen-title">Sugar Glider Tree</div>
-    <div id="screen-body">A test build. Glide between branches, climb with your claws, shoot the targets.</div>
-    <div id="screen-controls">
-      <div class="ctrl"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span></div>
-      <div class="ctrl"><span class="keys"><kbd>Mouse</kbd></span><span>Look</span></div>
-      <div class="ctrl"><span class="keys"><kbd>Shift</kbd></span><span>Sprint (all fours)</span></div>
-      <div class="ctrl"><span class="keys"><kbd>Space</kbd></span><span>Jump · hold to glide</span></div>
-      <div class="ctrl"><span class="keys"><kbd>E</kbd></span><span>Grab / climb</span></div>
-      <div class="ctrl"><span class="keys"><kbd>Left click</kbd></span><span>Shoot</span></div>
-      <div class="ctrl"><span class="keys"><kbd>Right click</kbd></span><span>Aim</span></div>
-      <div class="ctrl"><span class="keys"><kbd>R</kbd></span><span>Reload</span></div>
-      <div class="ctrl"><span class="keys"><kbd>1</kbd><kbd>2</kbd></span><span>Pistol / SMG</span></div>
-      <div class="ctrl"><span class="keys"><kbd>Enter</kbd></span><span>Restart after a win</span></div>
+    <div id="screen-body">Glide between the boughs, climb with your claws, and clear the spore drones from the old tree.</div>
+
+    <div id="menu-actions">
+      <button id="menu-play" class="menu-btn primary" type="button">
+        <span class="menu-btn-label">Play Game</span>
+        <span class="menu-btn-glyph" aria-hidden="true"></span>
+      </button>
+      <button id="menu-settings" class="menu-btn ghost" type="button">
+        <span class="menu-btn-label">Settings</span>
+        <span class="menu-btn-glyph gear" aria-hidden="true"></span>
+      </button>
     </div>
-    <div id="screen-action">Click to play</div>
+
+    <div id="screen-action"></div>
+
+    <div id="menu-extra">
+      <div id="screen-controls">
+        <div class="ctrl"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span></div>
+        <div class="ctrl"><span class="keys"><kbd>Mouse</kbd></span><span>Look</span></div>
+        <div class="ctrl"><span class="keys"><kbd>Shift</kbd></span><span>Sprint (all fours)</span></div>
+        <div class="ctrl"><span class="keys"><kbd>Space</kbd></span><span>Jump · hold to glide</span></div>
+        <div class="ctrl"><span class="keys"><kbd>E</kbd></span><span>Grab / climb</span></div>
+        <div class="ctrl"><span class="keys"><kbd>Left click</kbd></span><span>Shoot</span></div>
+        <div class="ctrl"><span class="keys"><kbd>Right click</kbd></span><span>Aim</span></div>
+        <div class="ctrl"><span class="keys"><kbd>R</kbd></span><span>Reload</span></div>
+        <div class="ctrl"><span class="keys"><kbd>1</kbd><kbd>2</kbd></span><span>Pistol / SMG</span></div>
+        <div class="ctrl"><span class="keys"><kbd>Enter</kbd></span><span>Restart after a win</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- settings panel (slides over the menu card) -->
+  <div id="settings-panel" role="dialog" aria-label="Settings" aria-hidden="true">
+    <div class="settings-head">
+      <div class="screen-eyebrow">Tune your glide</div>
+      <div class="settings-title">Settings</div>
+    </div>
+
+    <div class="settings-body">
+      <div class="set-row">
+        <label for="set-sensitivity">Mouse sensitivity</label>
+        <div class="set-control">
+          <input id="set-sensitivity" type="range" min="0.3" max="2.5" step="0.05" value="1" />
+          <output id="set-sensitivity-val" for="set-sensitivity">1.00×</output>
+        </div>
+      </div>
+
+      <div class="set-row">
+        <label for="set-invert">Invert Y axis</label>
+        <div class="set-control">
+          <label class="switch"><input id="set-invert" type="checkbox" /><span class="switch-track"><span class="switch-knob"></span></span></label>
+        </div>
+      </div>
+
+      <div class="set-divider"><span>Audio</span></div>
+
+      <div class="set-row">
+        <label for="set-master">Master volume</label>
+        <div class="set-control">
+          <input id="set-master" type="range" min="0" max="1" step="0.01" value="0.7" />
+          <output id="set-master-val" for="set-master">70%</output>
+        </div>
+      </div>
+      <div class="set-row">
+        <label for="set-music">Music volume</label>
+        <div class="set-control">
+          <input id="set-music" type="range" min="0" max="1" step="0.01" value="0.5" />
+          <output id="set-music-val" for="set-music">50%</output>
+        </div>
+      </div>
+      <div class="set-row">
+        <label for="set-sfx">Effects volume</label>
+        <div class="set-control">
+          <input id="set-sfx" type="range" min="0" max="1" step="0.01" value="0.8" />
+          <output id="set-sfx-val" for="set-sfx">80%</output>
+        </div>
+      </div>
+
+      <div class="set-divider"><span>Graphics</span></div>
+
+      <div class="set-row">
+        <label>Quality</label>
+        <div class="set-control">
+          <div class="segmented" role="group" aria-label="Graphics quality">
+            <button type="button" class="seg-btn" data-quality="low" aria-pressed="false">Low</button>
+            <button type="button" class="seg-btn" data-quality="medium" aria-pressed="false">Medium</button>
+            <button type="button" class="seg-btn active" data-quality="high" aria-pressed="true">High</button>
+          </div>
+        </div>
+      </div>
+      <div class="set-note">Low turns shadows and glow effects down for slower machines. High keeps the full dawn look.</div>
+    </div>
+
+    <div class="settings-foot">
+      <button id="settings-reset" class="menu-btn ghost small" type="button">Reset defaults</button>
+      <button id="settings-back" class="menu-btn primary small" type="button">Back</button>
+    </div>
   </div>
 </div>
 
