@@ -25,7 +25,7 @@ import { clamp, lerp, smoothstep } from '../core/util.js';
 import { createGrass } from './grass.js';
 import { createCollision } from './collision.js';
 import {
-  loadScannedTextures, collectTextures, addWorldBlend, buildFernClumpGeometry, addClumpWind,
+  loadScannedTextures, collectTextures, addWorldBlend, addMacroVariation, buildFernClumpGeometry, addClumpWind,
 } from './scanned.js';
 
 import {
@@ -91,25 +91,33 @@ export function createWorld(scene) {
   /* ---------- materials ---------- */
   // vertex colours on the bark materials carry crevice darkening + moss tint (north side, root flare)
   const barkMat = new THREE.MeshStandardMaterial({
-    map: barkTex.map, normalMap: barkTex.normalMap, roughnessMap: barkTex.roughnessMap, vertexColors: true,
-    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.15, 1.15), envMapIntensity: 0.75,
+    map: barkTex.map, normalMap: barkTex.normalMap, roughnessMap: barkTex.roughnessMap, aoMap: barkTex.aoMap, aoMapIntensity: 1.0,
+    vertexColors: true, color: new THREE.Color(0xb9ad9c),
+    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.45, 1.45), envMapIntensity: 0.55,
   });
+  addMacroVariation(barkMat, { scale: 0.19, amount: 0.24, moss: 0.42, key: 'bark' });
   const boughMat = new THREE.MeshStandardMaterial({
-    map: boughTex.map, normalMap: boughTex.normalMap, roughnessMap: boughTex.roughnessMap, vertexColors: true,
-    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.1, 1.1), envMapIntensity: 0.7,
+    map: boughTex.map, normalMap: boughTex.normalMap, roughnessMap: boughTex.roughnessMap, aoMap: boughTex.aoMap, aoMapIntensity: 1.0,
+    vertexColors: true, color: new THREE.Color(0xb9b2a0),
+    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.3, 1.3), envMapIntensity: 0.55,
   });
+  addMacroVariation(boughMat, { scale: 0.24, amount: 0.22, moss: 0.36, key: 'bough' });
   const rootMat = new THREE.MeshStandardMaterial({
-    map: rootTex.map, normalMap: rootTex.normalMap, roughnessMap: rootTex.roughnessMap, vertexColors: true,
-    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.15, 1.15), envMapIntensity: 0.65,
+    map: rootTex.map, normalMap: rootTex.normalMap, roughnessMap: rootTex.roughnessMap, aoMap: rootTex.aoMap, aoMapIntensity: 1.0,
+    vertexColors: true, color: new THREE.Color(0xb4a894),
+    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.4, 1.4), envMapIntensity: 0.5,
   });
+  addMacroVariation(rootMat, { scale: 0.22, amount: 0.24, moss: 0.5, key: 'root' });
   const mossMat = new THREE.MeshStandardMaterial({
-    map: mossyRockTex.map, normalMap: mossyRockTex.normalMap, roughnessMap: mossyRockTex.roughnessMap,
-    color: new THREE.Color(0x8ea06a), roughness: 1.0, metalness: 0.0,
-    normalScale: new THREE.Vector2(0.9, 0.9), envMapIntensity: 0.5,
+    map: mossyRockTex.map, normalMap: mossyRockTex.normalMap, roughnessMap: mossyRockTex.roughnessMap, aoMap: mossyRockTex.aoMap,
+    color: new THREE.Color(0x93a96c), roughness: 1.0, metalness: 0.0,
+    normalScale: new THREE.Vector2(1.15, 1.15), envMapIntensity: 0.45,
   });
+  addMacroVariation(mossMat, { scale: 0.5, amount: 0.2, moss: 0.18, key: 'moss' });
   const groundMat = new THREE.MeshStandardMaterial({
-    map: groundTex.map, normalMap: groundTex.normalMap, roughnessMap: groundTex.roughnessMap,
-    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.3, 1.3), envMapIntensity: 0.5,
+    map: groundTex.map, normalMap: groundTex.normalMap, roughnessMap: groundTex.roughnessMap, aoMap: groundTex.aoMap, aoMapIntensity: 1.0,
+    vertexColors: true, color: new THREE.Color(0xa8a596),
+    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.5, 1.5), envMapIntensity: 0.42,
   });
   // blended scanned patches: alt leaf litter + bare soil break up the 13x13 leaf-litter tiling
   addWorldBlend(groundMat, {
@@ -118,8 +126,9 @@ export function createWorld(scene) {
     tintB: [0.92, 0.9, 0.84], tintC: [0.86, 0.82, 0.74],
   });
   const rockMat = new THREE.MeshStandardMaterial({
-    map: rockTex.map, normalMap: rockTex.normalMap, roughnessMap: rockTex.roughnessMap,
-    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.25, 1.25), envMapIntensity: 0.6,
+    map: rockTex.map, normalMap: rockTex.normalMap, roughnessMap: rockTex.roughnessMap, aoMap: rockTex.aoMap, aoMapIntensity: 1.0,
+    color: new THREE.Color(0xa9a79f),
+    roughness: 1.0, metalness: 0.0, normalScale: new THREE.Vector2(1.45, 1.45), envMapIntensity: 0.5,
   });
   // rocks: plain dry boulder + mossy_rock on the upper / noisy areas + forest_ground_04 near the soil
   addWorldBlend(rockMat, {
@@ -132,20 +141,23 @@ export function createWorld(scene) {
     color: new THREE.Color(0x7f8a56), roughness: 1.0, metalness: 0.0,
     normalScale: new THREE.Vector2(1.0, 1.0), envMapIntensity: 0.4,
   });
+  addMacroVariation(vineMat, { scale: 0.6, amount: 0.22, moss: 0.25, key: 'vine' });
   const uTime = { value: 0 };
   const leafMat = new THREE.MeshStandardMaterial({
-    map: foliageTex.map, alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.62, metalness: 0.0,
-    emissive: new THREE.Color(0x1b2c08), emissiveIntensity: 0.38, envMapIntensity: 0.65,
+    map: foliageTex.map, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.58, metalness: 0.0,
+    color: new THREE.Color(0xd9e6c2),
+    emissive: new THREE.Color(0x1f3609), emissiveIntensity: 0.42, envMapIntensity: 0.55,
   });
   addWind(leafMat, uTime, 0.09, 'leaves');
   const fernMat = new THREE.MeshStandardMaterial({
-    map: fernTex.map, vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.72, metalness: 0.0,
-    emissive: new THREE.Color(0x14220a), emissiveIntensity: 0.28, envMapIntensity: 0.5,
+    map: fernTex.map, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.68, metalness: 0.0,
+    color: new THREE.Color(0xcfe0b4),
+    emissive: new THREE.Color(0x16280b), emissiveIntensity: 0.3, envMapIntensity: 0.45,
   });
   addClumpWind(fernMat, uTime, 0.035, 'ferns');
   const farLeafMat = new THREE.MeshStandardMaterial({
-    map: foliageTex.map, alphaTest: 0.34, side: THREE.DoubleSide, roughness: 0.9, metalness: 0.0,
-    color: new THREE.Color(0x7d9384), envMapIntensity: 0.4,
+    map: foliageTex.map, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.9, metalness: 0.0,
+    color: new THREE.Color(0x6f8f80), envMapIntensity: 0.35,
   });
 
   /* ---------- analytic collision data ---------- */
@@ -228,7 +240,7 @@ export function createWorld(scene) {
     });
 
     /* leaf clusters along the bough and around the tip */
-    const cardsOnBranch = 6;
+    const cardsOnBranch = 8;
     for (let k = 0; k < cardsOnBranch; k++) {
       // keep the inner walking stretch of the lowest start bough clear so the view stays open
       const t = (b === 0 ? 0.6 : 0.3) + (b === 0 ? 0.4 : 0.7) * rnd();
@@ -239,7 +251,7 @@ export function createWorld(scene) {
       const lx = lerp(wx[i0], wx[i1], ft) + s.side.x * off + dx * (rnd() - 0.5) * 1.2;
       const lz = lerp(wz[i0], wz[i1], ft) + s.side.z * off + dz * (rnd() - 0.5) * 1.2;
       const ly = lerp(wy[i0], wy[i1], ft) + 0.75 + rnd() * 1.5;
-      leafCards.push({ x: lx, y: ly, z: lz, s: 1.15 + rnd() * 0.7, ry: rnd() * Math.PI * 2, rx: (rnd() - 0.5) * 0.9, rz: (rnd() - 0.5) * 0.7 });
+      leafCards.push({ x: lx, y: ly, z: lz, s: 0.66 + rnd() * 0.4, ry: rnd() * Math.PI * 2, rx: (rnd() - 0.5) * 0.9, rz: (rnd() - 0.5) * 0.7 });
     }
     for (let k = 0; k < 4; k++) {
       const a = rnd() * Math.PI * 2, rr = spec.padR * 0.4 + rnd() * (spec.padR + 0.9);
@@ -248,8 +260,38 @@ export function createWorld(scene) {
       if ((px - padX) * dx + (pz - padZ) * dz < -0.4 && rr < spec.padR) continue;
       leafCards.push({
         x: px, y: padY + 1.0 + rnd() * 1.2, z: pz,
-        s: 1.5 + rnd() * 0.8, ry: rnd() * Math.PI * 2, rx: (rnd() - 0.5) * 1.0, rz: (rnd() - 0.5) * 0.8,
+        s: 0.8 + rnd() * 0.45, ry: rnd() * Math.PI * 2, rx: (rnd() - 0.5) * 1.0, rz: (rnd() - 0.5) * 0.8,
       });
+    }
+
+    /* forked side twigs reaching up/out so the silhouette has fine branches, not just tubes */
+    for (let tw = 0; tw < 2; tw++) {
+      const ti = 8 + tw * 5 + ((rnd() * 3) | 0);
+      const ts = samples[Math.min(K, ti)];
+      const sideSign = (rnd() < 0.5 ? 1 : -1) * (tw === 0 ? 1 : -1);
+      const outLen = 1.6 + rnd() * 1.9;
+      const up = 0.75 + rnd() * 1.0;
+      const ex = ts.pos.x + ts.side.x * sideSign * outLen * 0.9 + dx * outLen * 0.35 + ts.tan.x * outLen * 0.5;
+      const ey = ts.pos.y + up + ts.r * 0.35;
+      const ez = ts.pos.z + ts.side.z * sideSign * outLen * 0.9 + dz * outLen * 0.35 + ts.tan.z * outLen * 0.5;
+      const twigCurve = new THREE.CatmullRomCurve3([
+        ts.pos.clone(),
+        new THREE.Vector3(lerp(ts.pos.x, ex, 0.45), lerp(ts.pos.y, ey, 0.62) + 0.18, lerp(ts.pos.z, ez, 0.45)),
+        new THREE.Vector3(ex, ey, ez),
+      ]);
+      const twr = ts.r * 0.36 + 0.05;
+      const tSamples = frameSamples(twigCurve, 6, (t) => lerp(twr, 0.06, t));
+      boughGeos.push(buildSweepGeometry(tSamples, 6, {
+        flatten: false, uRep: 1.0, vScale: 0.8, ridgeAmp: 0.05, seed: seed + tw * 2.3,
+        tint: (phi, t) => { const s = 0.8 + 0.16 * t; return [s, s, s * 0.95]; },
+      }));
+      // leaf sprays around the twig tip
+      for (let k = 0; k < 3; k++) {
+        leafCards.push({
+          x: ex + (rnd() - 0.5) * 1.9, y: ey + (rnd() - 0.3) * 1.4, z: ez + (rnd() - 0.5) * 1.9,
+          s: 0.72 + rnd() * 0.5, ry: rnd() * Math.PI * 2, rx: (rnd() - 0.5) * 1.1, rz: (rnd() - 0.5) * 0.9,
+        });
+      }
     }
 
     /* moss blobs along the branch top */
@@ -288,12 +330,12 @@ export function createWorld(scene) {
       camSpheres.push(tx, ty - 0.05, tz, 1.0);
       mossBlobData.push({ x: tx, y: ty + 0.04, z: tz, sx: 0.55, sy: 0.09, sz: 0.5, ry: rnd() * 3 });
       // a few leaves around the side pad
-      for (let k = 0; k < 2; k++) {
-        leafCards.push({ x: tx + (rnd() - 0.5) * 1.4, y: ty + 0.6 + rnd() * 0.6, z: tz + (rnd() - 0.5) * 1.4, s: 1.5 + rnd() * 0.7, ry: rnd() * 6.28, rx: (rnd() - 0.5) * 0.9, rz: (rnd() - 0.5) * 0.7 });
+      for (let k = 0; k < 3; k++) {
+        leafCards.push({ x: tx + (rnd() - 0.5) * 1.4, y: ty + 0.6 + rnd() * 0.6, z: tz + (rnd() - 0.5) * 1.4, s: 0.8 + rnd() * 0.45, ry: rnd() * 6.28, rx: (rnd() - 0.5) * 0.9, rz: (rnd() - 0.5) * 0.7 });
       }
 
       /* hanging vines from the underside of this bough */
-      const vineCount = 4;
+      const vineCount = 6;
       for (let v = 0; v < vineCount; v++) {
         const vi = 4 + ((rnd() * 12) | 0);
         const vs = samples[vi];
@@ -415,6 +457,9 @@ export function createWorld(scene) {
     const g = new THREE.PlaneGeometry(170, 170, 84, 84);
     g.rotateX(-Math.PI / 2);
     const p = g.attributes.position;
+    // vertex colours: contact darkening under the trunk and around the boulders, damp/mossy patches,
+    // and warm-cool drift so the 13x13 tiled leaf litter reads as one forest floor.
+    const gcol = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), z = p.getZ(i);
       const rr = Math.hypot(x, z);
@@ -423,7 +468,23 @@ export function createWorld(scene) {
       const n2 = fbm((x + 200) * 0.02, (z + 200) * 0.02, 4096, 4096, 2, 77) - 0.5;
       const y = -0.07 + n1 * 0.14 * smoothstep(5, 16, rr) + n2 * 0.9 * far - rr * rr * 0.00018;
       p.setY(i, y);
+      // ambient occlusion-ish darkening near the trunk base
+      let shade = 0.58 + 0.42 * smoothstep(4.4, 14.5, rr);
+      // soft contact shadow ring around every boulder
+      for (let k = 0; k < rocks.length; k++) {
+        const rk = rocks[k];
+        const d = Math.hypot(x - rk.x, z - rk.z);
+        const r0 = rk.r * 0.72, r1 = rk.r * 2.3;
+        if (d < r1) shade *= 0.52 + 0.48 * smoothstep(r0, r1, d);
+      }
+      const patch = fbm((x + 200) * 0.085, (z + 200) * 0.085, 4096, 4096, 2, 91);
+      shade *= 0.88 + patch * 0.24;
+      const mossy = smoothstep(0.52, 0.78, fbm((x + 200) * 0.14, (z + 200) * 0.14, 4096, 4096, 2, 151));
+      gcol[i * 3] = shade * (0.95 - 0.10 * mossy);
+      gcol[i * 3 + 1] = shade * (1.0 + 0.06 * mossy);
+      gcol[i * 3 + 2] = shade * (0.88 - 0.16 * mossy);
     }
+    g.setAttribute('color', new THREE.BufferAttribute(gcol, 3));
     g.computeVertexNormals();
     const groundGeo = g;
     const groundMesh = new THREE.Mesh(groundGeo, groundMat);
@@ -517,16 +578,16 @@ export function createWorld(scene) {
   }
 
   /* ---------- crown canopy leaf cards ---------- */
-  for (let c = 0; c < 52; c++) {
+  for (let c = 0; c < 72; c++) {
     const a = rnd() * Math.PI * 2;
-    const rr = 1.5 + Math.pow(rnd(), 0.8) * 12.5;
+    const rr = 1.2 + Math.pow(rnd(), 0.8) * 13.5;
     const cx = Math.cos(a) * rr, cz = Math.sin(a) * rr;
-    const cy = 31.2 + rnd() * 6.2 - rr * 0.12;
-    const cards = 4 + ((rnd() * 2) | 0);
+    const cy = 30.6 + rnd() * 7.4 - rr * 0.13;
+    const cards = 5 + ((rnd() * 3) | 0);
     for (let k = 0; k < cards; k++) {
       leafCards.push({
         x: cx + (rnd() - 0.5) * 3.4, y: cy + (rnd() - 0.5) * 2.2, z: cz + (rnd() - 0.5) * 3.4,
-        s: 3.4 + rnd() * 2.2, ry: rnd() * Math.PI * 2, rx: (rnd() - 0.5) * 1.3, rz: (rnd() - 0.5) * 1.1,
+        s: 2.4 + rnd() * 1.7, ry: rnd() * Math.PI * 2, rx: (rnd() - 0.5) * 1.3, rz: (rnd() - 0.5) * 1.1,
       });
     }
   }
@@ -662,7 +723,7 @@ export function createWorld(scene) {
       color: new THREE.Color(0x6f7182), normalScale: new THREE.Vector2(1.1, 1.1),
       roughness: 1.0, metalness: 0.0, envMapIntensity: 0.3,
     });
-    const count = 34;
+    const count = 46;
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
     trunks.name = 'far-trunks';
     const dummy = new THREE.Object3D();
@@ -676,11 +737,11 @@ export function createWorld(scene) {
       dummy.scale.set(s, 0.85 + rnd() * 0.5, s);
       dummy.updateMatrix();
       trunks.setMatrixAt(i, dummy.matrix);
-      for (let k = 0; k < 7; k++) {
-        const fy = 9 + rnd() * 25;
+      for (let k = 0; k < 9; k++) {
+        const fy = 8 + rnd() * 27;
         farCards.push({
-          x: Math.cos(a) * rr + (rnd() - 0.5) * 8, y: fy, z: Math.sin(a) * rr + (rnd() - 0.5) * 8,
-          s: 6 + rnd() * 6, ry: rnd() * 6.28, rx: (rnd() - 0.5) * 0.9, rz: (rnd() - 0.5) * 0.9,
+          x: Math.cos(a) * rr + (rnd() - 0.5) * 9, y: fy, z: Math.sin(a) * rr + (rnd() - 0.5) * 9,
+          s: 6.5 + rnd() * 7.5, ry: rnd() * 6.28, rx: (rnd() - 0.5) * 0.9, rz: (rnd() - 0.5) * 0.9,
         });
       }
     }

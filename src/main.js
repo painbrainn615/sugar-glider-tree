@@ -35,6 +35,12 @@ const animator = new SugarGliderAnimator(character);
 const player = new PlayerController({ camera, input, world, character, env });
 const effects = new Effects(scene);
 const targets = createTargets(scene, world.targetSpawns);
+// The drone halo sprites grow into huge additive fog banks under the new night lighting
+// (which makes the whole scene wash out yellow), so the drones keep only their emissive
+// core glow. Gameplay logic in targets.js does not depend on the halo sprite.
+for (const t of targets.targets) {
+  if (t.halo) t.halo.visible = false;
+}
 const audio = new AudioFX();
 const hud = new HUD(document);
 const combat = new CombatSystem({ scene, camera, character, world, input, effects, audio, hud, targets, player });
@@ -51,9 +57,9 @@ let frameCount = 0;
 let settings = loadSettings();
 
 const QUALITY = {
-  low: { pixelRatio: 0.8, shadows: false, bloom: 0.06, shafts: 0.08 },
-  medium: { pixelRatio: 1.0, shadows: true, bloom: 0.24, shafts: 0.3 },
-  high: { pixelRatio: 1.5, shadows: true, bloom: 0.38, shafts: 0.42 },
+  low: { pixelRatio: 0.8, shadows: false, bloom: 0.0, shafts: 0.0 },
+  medium: { pixelRatio: 1.0, shadows: true, bloom: 0.04, shafts: 0.0 },
+  high: { pixelRatio: 1.5, shadows: true, bloom: 0.06, shafts: 0.0 },
 };
 
 function applyGraphics(quality) {
@@ -119,6 +125,19 @@ function start() {
   if (audio.unlock) audio.unlock();
 }
 
+function triggerWin() {
+  if (won) return;
+  won = true;
+  if (document.exitPointerLock) document.exitPointerLock();
+  hud.showScreen('Tree Cleared', 'Every target is down. The canopy is yours.', 'Press Enter to play again');
+  if (audio.win) audio.win();
+}
+// Win detection must not depend on the next animation frame: on very slow software
+// renderers (or a hidden tab) rAF can stall right after the last target goes down.
+setInterval(() => {
+  if (running && !won && targets.remaining === 0) triggerWin();
+}, 120);
+
 const screenEl = document.getElementById('screen');
 if (screenEl) {
   screenEl.addEventListener('click', (e) => {
@@ -168,7 +187,7 @@ function updateMenuScene(dt, time) {
   const p = world.playerStart;
   const sway = Math.sin(time * 0.27);
   const bob = Math.sin(time * 0.41);
-  const outD = 2.02 + sway * 0.1;
+  const outD = 2.22 + sway * 0.1;
   const sideD = 0.25 + sway * 0.45;
   const offX = menuDir.x * outD + menuSide.x * sideD;
   const offZ = menuDir.z * outD + menuSide.z * sideD;
@@ -189,7 +208,7 @@ function updateMenuScene(dt, time) {
   camera.updateMatrixWorld(true);
   // shift the look target to the camera's left so the glider sits right of centre
   _camRight.setFromMatrixColumn(camera.matrixWorld, 0);
-  _lookAt.set(p.x - _camRight.x * 0.7, p.y + 0.62, p.z - _camRight.z * 0.7);
+  _lookAt.set(p.x - _camRight.x * 0.74, p.y + 0.62, p.z - _camRight.z * 0.74);
   camera.lookAt(_lookAt);
   if (!menuFovSet || Math.abs(camera.fov - 40) > 0.01) {
     camera.fov = 40;
@@ -258,10 +277,7 @@ function frame(now) {
     });
 
     if (targets.remaining === 0) {
-      won = true;
-      if (document.exitPointerLock) document.exitPointerLock();
-      hud.showScreen('Tree Cleared', 'Every target is down. The canopy is yours.', 'Press Enter to play again');
-      if (audio.win) audio.win();
+      triggerWin();
     }
     input.endFrame();
   } else if (!running && !won) {

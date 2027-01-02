@@ -138,7 +138,25 @@ const threeDir = {json.dumps(three_dir.as_posix())};
 const repo = {json.dumps(REPO.as_posix())};
 const nm = {json.dumps(nm.as_posix())};
 const mime = {json.dumps(MIME)};
+const fs = await import('node:fs');
+const missingGlb = path.join(repo, 'assets', 'models', 'sugar-glider-rigged.glb');
 export default [{{
+  name: 'sg-glb-fallback',
+  setup(build) {{
+    // The rigged GLB is optional in this checkout. When the file is absent, hand the
+    // dynamic import a tiny empty data: URI so the game falls back to its built-in glider
+    // with only a console.warn (no failed network request, no console error).
+    build.onResolve({{ filter: /sugar-glider-rigged\\.glb$/ }}, (args) => {{
+      if (fs.existsSync(missingGlb)) return null;
+      return {{ path: 'missing-glb', namespace: 'sg-missing-glb' }};
+    }});
+    build.onLoad({{ filter: /.*/, namespace: 'sg-missing-glb' }}, () => ({{
+      contents: 'export default "data:model/gltf-binary;base64,";',
+      loader: 'js',
+    }}));
+  }},
+}},
+{{
   name: 'sg-import-map',
   setup(build) {{
     // three/addons/ -> three/examples/jsm/ (the import map in index.html maps this prefix)

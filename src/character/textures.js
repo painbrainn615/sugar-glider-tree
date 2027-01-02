@@ -211,17 +211,20 @@ export function makeBrushedMetalTextures({ seed = 21, size = 256, base = [92, 96
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const streak = fbm(x * 0.008, y * 0.42, seed, 3);
+      const fine = fbm(x * 0.02, y * 1.35, seed + 13, 2);
       const blotch = fbm(x * 0.03, y * 0.03, seed + 7, 3);
+      // sparse scuffs / scratches (thin diagonal marks)
+      const scuff = Math.pow(fbm((x * 0.9 + y * 0.35) * 0.05, (y * 0.9 - x * 0.25) * 0.32, seed + 29, 2), 5);
       const i = (y * size + x) * 4;
-      const shade = 0.78 + streak * 0.4 + (blotch - 0.5) * 0.2;
+      const shade = 0.72 + streak * 0.36 + (fine - 0.5) * 0.16 + (blotch - 0.5) * 0.22 + scuff * 0.22;
       img.data[i] = base[0] * shade;
       img.data[i + 1] = base[1] * shade;
-      img.data[i + 2] = base[2] * shade;
+      img.data[i + 2] = base[2] * shade * 1.03;
       img.data[i + 3] = 255;
-      const hv = clamp01(0.35 + streak * 0.5 + (blotch - 0.5) * 0.2) * 255;
+      const hv = clamp01(0.3 + streak * 0.42 + (fine - 0.5) * 0.3 + (blotch - 0.5) * 0.18 - scuff * 0.2) * 255;
       himg.data[i] = himg.data[i + 1] = himg.data[i + 2] = hv;
       himg.data[i + 3] = 255;
-      const rv = clamp01(0.28 + (1 - streak) * 0.28 + (blotch - 0.5) * 0.2) * 255;
+      const rv = clamp01(0.24 + (1 - streak) * 0.24 + (fine - 0.5) * 0.14 + (blotch - 0.5) * 0.22 - scuff * 0.16) * 255;
       rimg.data[i] = rimg.data[i + 1] = rimg.data[i + 2] = rv;
       rimg.data[i + 3] = 255;
     }
@@ -243,14 +246,16 @@ export function makePolymerTextures({ seed = 41, size = 256 } = {}) {
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const stipple = fbm(x * 0.38, y * 0.38, seed, 2);
+      const grain = hash2(x, y, seed + 11);
       const cloud = fbm(x * 0.03, y * 0.03, seed + 5, 3);
       const i = (y * size + x) * 4;
-      const shade = 0.82 + cloud * 0.3;
-      img.data[i] = 34 * shade;
-      img.data[i + 1] = 37 * shade;
+      // dark charcoal polymer with a faint blue cast, lighter worn patches and a dusty speckle
+      const shade = 0.8 + cloud * 0.32 + (grain - 0.5) * 0.08;
+      img.data[i] = 31 * shade;
+      img.data[i + 1] = 35 * shade;
       img.data[i + 2] = 38 * shade;
       img.data[i + 3] = 255;
-      const hv = clamp01(0.25 + stipple * 0.75) * 255;
+      const hv = clamp01(0.2 + stipple * 0.62 + grain * 0.18) * 255;
       himg.data[i] = himg.data[i + 1] = himg.data[i + 2] = hv;
       himg.data[i + 3] = 255;
     }

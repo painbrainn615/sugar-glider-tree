@@ -33,10 +33,12 @@ function loadTex(uri, kind, repeat) {
 
 function loadSet(key, repeat) {
   const src = TEXDATA[key];
+  if (!src || !src.diff) throw new Error('Missing scanned texture set: ' + key);
   return {
     map: loadTex(src.diff, 'diff', repeat),
     normalMap: loadTex(src.nor, 'nor', repeat),
     roughnessMap: src.rough ? loadTex(src.rough, 'rough', repeat) : null,
+    aoMap: src.ao ? loadTex(src.ao, 'ao', repeat) : null,
   };
 }
 
@@ -50,7 +52,7 @@ export function loadScannedTextures() {
     leavesAlt: loadSet('leavesAlt'),
     soil: loadSet('soil'),
     mossyRock: loadSet('mossyRock'),
-    dryRock: loadSet('dryRock'),
+    dryRock: loadSet('rock'),
     groundMix: loadSet('groundMix'),
     grass: { map: loadTex(TEXDATA.grass.diff, 'diff') },
     fern: { map: loadTex(TEXDATA.fern.diff, 'diff') },
@@ -67,11 +69,30 @@ export function collectTextures(sets) {
     if (s.map) out.push(s.map);
     if (s.normalMap) out.push(s.normalMap);
     if (s.roughnessMap) out.push(s.roughnessMap);
+    if (s.aoMap) out.push(s.aoMap);
   }
   return out;
 }
 
 /* ------------------------------------------------------------ shader blend */
+
+const NOISE_GLSL = /* glsl */`
+float macroHash(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float macroNoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(macroHash(i), macroHash(i + vec3(1.0, 0.0, 0.0)), f.x),
+        mix(macroHash(i + vec3(0.0, 1.0, 0.0)), macroHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+    mix(mix(macroHash(i + vec3(0.0, 0.0, 1.0)), macroHash(i + vec3(1.0, 0.0, 1.0)), f.x),
+        mix(macroHash(i + vec3(0.0, 1.0, 1.0)), macroHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y),
+    f.z);
+}
+`;
 
 const BLEND_GLSL = /* glsl */`
 uniform sampler2D uBlendMapB;
@@ -106,6 +127,8 @@ float blendNoise(vec3 x) {
  * The base map/normalMap/roughnessMap stay the material's own maps.
  */
 export function addWorldBlend(material, { mapB, normalB, mapC, normalC, repeats = [1, 1], mask = 0.12, mode = 0, tintB = [1, 1, 1], tintC = [1, 1, 1], key = 'blend' }) {
+  // Large-scale tonal variation over the base map as well, so the 13x13 tiled floor / rock does not
+  // read as a repeating stamp even where the blend patches do not cover it.
   const uniforms = {
     uBlendMapB: { value: mapB },
     uBlendNorB: { value: normalB },
@@ -139,6 +162,9 @@ export function addWorldBlend(material, { mapB, normalB, mapC, normalC, repeats 
         vec3 bColC = texture2D(uBlendMapC, vMapUv * uBlendParams.y).rgb * uBlendTintC;
         diffuseColor.rgb = mix(diffuseColor.rgb, bColB, bMaskB);
         diffuseColor.rgb = mix(diffuseColor.rgb, bColC, bMaskC);
+        float bMacro = blendNoise(vBlendWPos * 0.085 + vec3(3.1, 7.7, 1.3));
+        float bMacro2 = blendNoise(vBlendWPos * 0.31 + vec3(19.0, 2.0, 5.0));
+        diffuseColor.rgb *= 0.84 + 0.26 * bMacro + 0.09 * bMacro2;
       `)
       .replace('#include <normal_fragment_maps>', `
         #if defined( USE_NORMALMAP_TANGENTSPACE ) && defined( USE_MAP )
@@ -158,19 +184,44 @@ export function addWorldBlend(material, { mapB, normalB, mapC, normalC, repeats 
 /* -------------------------------------------------- scanned clump geometry */
 
 /**
+ * Mix a world-space macro variation (large tonal patches, damp/mossy zones) into a scanned material so
+ * the tiled bark / moss maps read as one huge organic surface instead of repeated tiles. Runs after
+ * the base map so baked AO / vertex colours still apply on top.
+ */
+export function addMacroVariation(material, { scale = 0.16, amount = 0.2, moss = 0.35, key = 'macro' } = {}) {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vMacroWPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMacroWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vMacroWPos;\n' + NOISE_GLSL)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float mM1 = macroNoise(vMacroWPos * ${scale.toFixed(4)});
+        float mM2 = macroNoise(vMacroWPos * ${(scale * 2.9).toFixed(4)} + vec3(11.0, 4.0, 17.0));
+        float mM3 = macroNoise(vMacroWPos * ${(scale * 0.55).toFixed(4)} + vec3(31.0, 9.0, 3.0));
+        diffuseColor.rgb *= 1.0 + (mM1 - 0.5) * ${(amount * 2.0).toFixed(3)} + (mM2 - 0.5) * ${(amount * 0.55).toFixed(3)};
+        // cool damp green cast in the shadowed low-frequency patches
+        float mMoss = smoothstep(0.52, 0.8, mM3) * ${moss.toFixed(3)};
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.7, 0.98, 0.6), mMoss);
+      `);
+  };
+  material.customProgramCacheKey = () => 'glider-macro-' + key;
+}
+
+/**
  * Grass clump rebuilt as 4 crossed, bent cards that sample two scanned clumps in the
- * 512x256 grass atlas (cell A left, cell B right). 32 triangles per clump, one InstancedMesh.
+ * 1024x512 grass atlas (cell A left, cell B right). 32 triangles per clump, one InstancedMesh.
  * Attributes: position, uv, color (dark base -> bright tip), aFlex (0 base .. 1 tip, wind weight).
  */
 export function buildGrassClumpGeometry() {
   const cells = [
-    [0.0078, 0.4922, 0.0078, 0.5390], // scanned clump A content box in the atlas
-    [0.5078, 0.9922, 0.0078, 0.5195], // scanned clump B
+    [0.031, 0.469, 0.008, 0.594], // scanned clump A content box in the 1024x512 atlas
+    [0.531, 0.969, 0.008, 0.594], // scanned clump B
   ];
-  const cardW = 0.60, cardH = 0.325;
+  const cardW = 0.64, cardH = 0.42;
   const angles = [0.0, Math.PI * 0.25, Math.PI * 0.5, Math.PI * 0.75];
   const widths = [1.0, 1.14, 0.9, 1.06];
-  const bends = [0.11, -0.09, 0.07, 0.13];
+  const bends = [0.13, -0.11, 0.09, 0.15];
   const rows = 3, cols = 2;
   const pos = [], uv = [], col = [], flex = [], idx = [];
   for (let c = 0; c < 4; c++) {
@@ -215,10 +266,12 @@ export function buildGrassClumpGeometry() {
  */
 export function buildFernClumpGeometry() {
   const cells = [
-    [0.008, 0.492, 0.0, 1.0],
-    [0.508, 0.992, 0.0, 1.0],
+    [0.0, 0.25, 0.0, 1.0],
+    [0.25, 0.5, 0.0, 1.0],
+    [0.5, 0.75, 0.0, 1.0],
+    [0.75, 1.0, 0.0, 1.0],
   ];
-  const fronds = 7;
+  const fronds = 8;
   const rows = 4, cols = 2;
   const pos = [], uv = [], col = [], flex = [], idx = [];
   for (let c = 0; c < fronds; c++) {

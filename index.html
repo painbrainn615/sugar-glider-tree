@@ -27,7 +27,9 @@
 <div id="hud">
   <!-- health -->
   <div id="hud-top-left" class="hud-card">
-    <div class="hud-glyph glyph-health" aria-hidden="true"></div>
+    <div class="hud-glyph glyph-health" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M12 20.2c-4.6-3.1-7.6-5.8-7.6-9.3 0-2.1 1.6-3.7 3.6-3.7 1.5 0 2.8.8 4 2.2 1.2-1.4 2.5-2.2 4-2.2 2 0 3.6 1.6 3.6 3.7 0 3.5-3 6.2-7.6 9.3Z" fill="url(#gHeart)" stroke="rgba(255,224,190,.55)" stroke-width="1.1"/><defs><linearGradient id="gHeart" x1="4" y1="6" x2="20" y2="20" gradientUnits="userSpaceOnUse"><stop stop-color="#ffd7a0"/><stop offset=".5" stop-color="#ff8a5c"/><stop offset="1" stop-color="#ff5a4d"/></linearGradient></defs></svg>
+    </div>
     <div class="hud-stack">
       <div class="hud-row"><span class="hud-label">Health</span><span id="health-num">100</span></div>
       <div id="health-wrap"><div id="health-fill"></div><div class="bar-sheen"></div></div>
@@ -36,15 +38,20 @@
 
   <!-- targets -->
   <div id="hud-top-right" class="hud-card">
-    <div class="hud-glyph glyph-target" aria-hidden="true"></div>
+    <div class="hud-glyph glyph-target" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7.2" stroke="#ffc477" stroke-width="1.6"/><circle cx="12" cy="12" r="3.4" stroke="rgba(255,226,160,.75)" stroke-width="1.2" stroke-dasharray="2 2"/><circle cx="12" cy="12" r="1.5" fill="#fff0c8"/><path d="M12 2.4v3M12 18.6v3M2.4 12h3M18.6 12h3" stroke="#ffb45e" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </div>
     <div class="hud-stack">
-      <div id="targets-left">Targets 7 / 7</div>
+      <div id="targets-left"><span class="targets-label">Targets</span><span class="targets-count">7 / 7</span></div>
       <div id="targets-bar"><div id="targets-fill"></div></div>
     </div>
   </div>
 
   <!-- weapon / ammo -->
   <div id="hud-bottom-left" class="hud-card">
+    <div class="hud-glyph glyph-ammo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M5 19.5h14" stroke="rgba(255,226,160,.6)" stroke-width="1.4" stroke-linecap="round"/><path d="M7 16.5 15.6 4.9c.5-.7 1.5-.8 2.1-.2l1.6 1.6c.6.6.5 1.6-.2 2.1L7.6 17.2 4.4 18l.6-3.1Z" stroke="#ffd08a" stroke-width="1.5" stroke-linejoin="round"/></svg>
+    </div>
     <div class="hud-stack">
       <div id="weapon-name">Pistol</div>
       <div id="ammo-wrap">
@@ -60,12 +67,19 @@
 
   <!-- glide meter + state -->
   <div id="hud-bottom-center">
-    <div id="glide-readout"><span class="glide-tag">Glide</span><div id="glide-meter"><div id="glide-fill"></div></div></div>
+    <div id="glide-readout">
+      <span class="glide-wing" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M2.6 13.6c4-5.2 9.4-7.6 18.8-7.9-1.9 3.4-4.3 5.6-7.3 6.8-2.6 1-5 1-8.2.6 2.5 1.3 5.1 1.9 8.2 1.9 2.6 0 4.9-.5 7-1.5-3.1 2.7-6.7 3.9-10.7 3.3-2.9-.5-5.5-1.5-7.8-3.2Z" fill="url(#gWing)"/><defs><linearGradient id="gWing" x1="3" y1="7" x2="21" y2="17" gradientUnits="userSpaceOnUse"><stop stop-color="#d9ffec"/><stop offset=".55" stop-color="#7fe6c8"/><stop offset="1" stop-color="#3fb9a0"/></linearGradient></defs></svg>
+      </span>
+      <span class="glide-tag">Glide</span>
+      <div id="glide-meter"><div id="glide-fill"></div></div>
+    </div>
     <div id="aim-indicator"></div>
   </div>
 
   <!-- crosshair -->
   <div id="crosshair" class="crosshair">
+    <span class="ch-ring"></span>
     <span class="ch-dot"></span>
     <span class="ch-tick ch-t"></span>
     <span class="ch-tick ch-b"></span>
@@ -78,108 +92,311 @@
 
 <!-- main menu / win screen / settings -->
 <div id="screen" class="menu-mode">
-  <div id="screen-glow" aria-hidden="true"></div>
-  <div id="screen-spores" aria-hidden="true"></div>
+  <!-- night-canopy diorama backdrop -->
+  <div id="screen-backdrop" aria-hidden="true">
+    <div id="screen-moon"></div>
+    <div id="screen-rays"></div>
+    <div id="screen-glow"></div>
 
-  <div id="screen-card">
-    <div class="screen-eyebrow">A canopy shooter</div>
-    <div id="screen-title">Sugar Glider Tree</div>
-    <div id="screen-body">Glide between the boughs, climb with your claws, and clear the spore drones from the old tree.</div>
+    <svg id="screen-canopy-top" viewBox="0 0 1600 420" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="gBranch" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1d2416"/><stop offset=".5" stop-color="#10160d"/><stop offset="1" stop-color="#070a06"/></linearGradient>
+        <linearGradient id="gLeafA" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#143a24"/><stop offset="1" stop-color="#071a12"/></linearGradient>
+        <linearGradient id="gLeafB" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#1d4a2a"/><stop offset="1" stop-color="#0b2417"/></linearGradient>
+        <linearGradient id="gLeafC" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2b6038"/><stop offset="1" stop-color="#11301c"/></linearGradient>
+        <path id="lf" d="M0 0C20-24 64-28 96 0 64 24 20 20 0 0Z"/>
+        <path id="lfS" d="M0 0C14-16 44-19 66 0 44 16 14 14 0 0Z"/>
+      </defs>
+      <!-- big bough from the right -->
+      <path d="M1620 78C1370 112 1180 128 980 138 780 148 620 172 430 140 300 118 190 84 60 46" fill="none" stroke="url(#gBranch)" stroke-width="30" stroke-linecap="round"/>
+      <path d="M1180 126C1120 168 1060 196 980 236 930 262 880 280 826 288" fill="none" stroke="url(#gBranch)" stroke-width="13" stroke-linecap="round"/>
+      <path d="M720 158C690 190 660 214 612 236" fill="none" stroke="url(#gBranch)" stroke-width="9" stroke-linecap="round"/>
+      <path d="M980 138C950 92 922 64 884 34" fill="none" stroke="url(#gBranch)" stroke-width="11" stroke-linecap="round"/>
+      <path d="M330 128C270 150 210 184 146 232" fill="none" stroke="url(#gBranch)" stroke-width="10" stroke-linecap="round"/>
+      <!-- vines -->
+      <path d="M1330 112C1322 170 1348 224 1328 292 1314 338 1336 372 1320 414" fill="none" stroke="#16311f" stroke-width="4" stroke-linecap="round"/>
+      <path d="M560 162C568 214 546 252 566 306" fill="none" stroke="#16311f" stroke-width="3" stroke-linecap="round"/>
+      <!-- leaf masses (left, top, right) -->
+      <g fill="url(#gLeafA)">
+        <use href="#lf" transform="translate(40 20) rotate(22) scale(3.4)"/>
+        <use href="#lf" transform="translate(165 38) rotate(48) scale(3.0)"/>
+        <use href="#lf" transform="translate(255 66) rotate(-14) scale(2.6)"/>
+        <use href="#lf" transform="translate(560 -8) rotate(10) scale(3.6)"/>
+        <use href="#lf" transform="translate(690 18) rotate(34) scale(3.0)"/>
+        <use href="#lf" transform="translate(1160 10) rotate(26) scale(3.2)"/>
+        <use href="#lf" transform="translate(1310 34) rotate(54) scale(3.6)"/>
+        <use href="#lf" transform="translate(1460 30) rotate(16) scale(3.8)"/>
+      </g>
+      <g fill="url(#gLeafB)">
+        <use href="#lf" transform="translate(92 96) rotate(54) scale(2.4)"/>
+        <use href="#lf" transform="translate(228 118) rotate(20) scale(2.2)"/>
+        <use href="#lf" transform="translate(420 118) rotate(66) scale(2.0)"/>
+        <use href="#lf" transform="translate(640 128) rotate(24) scale(2.2)"/>
+        <use href="#lf" transform="translate(870 88) rotate(40) scale(2.4)"/>
+        <use href="#lf" transform="translate(1030 104) rotate(58) scale(2.2)"/>
+        <use href="#lf" transform="translate(1230 92) rotate(14) scale(2.4)"/>
+        <use href="#lf" transform="translate(1390 110) rotate(38) scale(2.6)"/>
+        <use href="#lf" transform="translate(1530 86) rotate(64) scale(2.4)"/>
+        <use href="#lf" transform="translate(980 232) rotate(70) scale(1.7)"/>
+        <use href="#lf" transform="translate(900 268) rotate(104) scale(1.5)"/>
+        <use href="#lf" transform="translate(846 292) rotate(62) scale(1.4)"/>
+        <use href="#lf" transform="translate(612 240) rotate(98) scale(1.5)"/>
+        <use href="#lf" transform="translate(150 236) rotate(76) scale(1.7)"/>
+      </g>
+      <g fill="url(#gLeafC)">
+        <use href="#lfS" transform="translate(18 148) rotate(36) scale(2.0)"/>
+        <use href="#lfS" transform="translate(300 92) rotate(12) scale(1.8)"/>
+        <use href="#lfS" transform="translate(742 60) rotate(48) scale(1.7)"/>
+        <use href="#lfS" transform="translate(1110 58) rotate(18) scale(1.9)"/>
+        <use href="#lfS" transform="translate(1520 148) rotate(58) scale(2.1)"/>
+        <use href="#lfS" transform="translate(1344 150) rotate(90) scale(1.6)"/>
+        <use href="#lfS" transform="translate(560 300) rotate(84) scale(1.3)"/>
+      </g>
+      <!-- hanging leaf pairs on the vines -->
+      <g fill="url(#gLeafB)">
+        <use href="#lfS" transform="translate(1326 186) rotate(150) scale(0.72)"/>
+        <use href="#lfS" transform="translate(1338 232) rotate(20) scale(0.78)"/>
+        <use href="#lfS" transform="translate(1320 288) rotate(160) scale(0.7)"/>
+        <use href="#lfS" transform="translate(1330 332) rotate(28) scale(0.72)"/>
+        <use href="#lfS" transform="translate(564 214) rotate(152) scale(0.56)"/>
+        <use href="#lfS" transform="translate(556 262) rotate(24) scale(0.6)"/>
+      </g>
+    </svg>
 
-    <div id="menu-actions">
-      <button id="menu-play" class="menu-btn primary" type="button">
-        <span class="menu-btn-label">Play Game</span>
-        <span class="menu-btn-glyph" aria-hidden="true"></span>
-      </button>
-      <button id="menu-settings" class="menu-btn ghost" type="button">
-        <span class="menu-btn-label">Settings</span>
-        <span class="menu-btn-glyph gear" aria-hidden="true"></span>
-      </button>
+    <div id="screen-lanterns">
+      <div class="lantern lantern-a">
+        <svg viewBox="0 0 90 190" aria-hidden="true">
+          <defs>
+            <radialGradient id="gFlame" cx=".5" cy=".55" r=".5"><stop stop-color="#fff6cf"/><stop offset=".45" stop-color="#ffc96e"/><stop offset="1" stop-color="#ff8a3c" stop-opacity="0"/></radialGradient>
+            <linearGradient id="gGlass" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffe2a4" stop-opacity=".9"/><stop offset=".55" stop-color="#ffb45e" stop-opacity=".72"/><stop offset="1" stop-color="#d9772f" stop-opacity=".8"/></linearGradient>
+            <linearGradient id="gBrass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f3cf8e"/><stop offset=".5" stop-color="#b9823f"/><stop offset="1" stop-color="#6d4820"/></linearGradient>
+          </defs>
+          <path d="M45 0v34" stroke="#6b4a28" stroke-width="3"/>
+          <path d="M26 36h38l-4 10H30Z" fill="url(#gBrass)"/>
+          <path d="M20 46h50" stroke="#4d3218" stroke-width="4" stroke-linecap="round"/>
+          <rect x="24" y="50" width="42" height="78" rx="14" fill="url(#gGlass)" stroke="url(#gBrass)" stroke-width="3"/>
+          <ellipse cx="45" cy="92" rx="15" ry="24" fill="url(#gFlame)"/>
+          <path d="M45 74c6 9 9 15 9 21a9 9 0 0 1-18 0c0-6 3-12 9-21Z" fill="#fff2c4" opacity=".95"/>
+          <path d="M22 62v54M68 62v54M45 50v78" stroke="rgba(80,42,14,.55)" stroke-width="2"/>
+          <path d="M24 128h42l6 12H18Z" fill="url(#gBrass)"/>
+          <path d="M36 140h18l-3 12h-12Z" fill="#5a3a1d"/>
+          <path d="M45 156v18" stroke="#8a5a2c" stroke-width="3" stroke-linecap="round"/>
+          <path d="M35 176h20" stroke="#c9a25a" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+        <span class="lantern-halo"></span>
+      </div>
+      <div class="lantern lantern-b">
+        <svg viewBox="0 0 90 190" aria-hidden="true">
+          <path d="M45 0v46" stroke="#6b4a28" stroke-width="2.5"/>
+          <path d="M27 48h36l-4 9H31Z" fill="url(#gBrass)"/>
+          <rect x="25" y="57" width="40" height="70" rx="12" fill="url(#gGlass)" stroke="url(#gBrass)" stroke-width="2.6"/>
+          <ellipse cx="45" cy="94" rx="13" ry="21" fill="url(#gFlame)"/>
+          <path d="M45 78c5 8 8 13 8 18a8 8 0 0 1-16 0c0-5 3-10 8-18Z" fill="#fff2c4" opacity=".95"/>
+          <path d="M25 127h40l5 10H20Z" fill="url(#gBrass)"/>
+          <path d="M45 137v16" stroke="#8a5a2c" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        <span class="lantern-halo"></span>
+      </div>
     </div>
 
-    <div id="screen-action"></div>
+    <div id="screen-spores"></div>
+    <div id="screen-fireflies"></div>
 
-    <div id="menu-extra">
-      <div id="screen-controls">
-        <div class="ctrl"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span></div>
-        <div class="ctrl"><span class="keys"><kbd>Mouse</kbd></span><span>Look</span></div>
-        <div class="ctrl"><span class="keys"><kbd>Shift</kbd></span><span>Sprint (all fours)</span></div>
-        <div class="ctrl"><span class="keys"><kbd>Space</kbd></span><span>Jump · hold to glide</span></div>
-        <div class="ctrl"><span class="keys"><kbd>E</kbd></span><span>Grab / climb</span></div>
-        <div class="ctrl"><span class="keys"><kbd>Left click</kbd></span><span>Shoot</span></div>
-        <div class="ctrl"><span class="keys"><kbd>Right click</kbd></span><span>Aim</span></div>
-        <div class="ctrl"><span class="keys"><kbd>R</kbd></span><span>Reload</span></div>
-        <div class="ctrl"><span class="keys"><kbd>1</kbd><kbd>2</kbd></span><span>Pistol / SMG</span></div>
-        <div class="ctrl"><span class="keys"><kbd>Enter</kbd></span><span>Restart after a win</span></div>
+    <svg id="screen-canopy-bottom" viewBox="0 0 1600 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="gFern" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#0d2418"/><stop offset="1" stop-color="#030a07"/></linearGradient>
+        <path id="frond" d="M0 260C8 190 22 130 46 70 62 34 78 12 96 0c-8 34-14 72-18 112-6 52-14 100-24 148Z"/>
+        <path id="blade" d="M0 260C4 190 12 120 26 52c4-18 8-34 14-52-2 24-6 52-10 82-8 62-14 118-18 178Z"/>
+      </defs>
+      <g fill="url(#gFern)">
+        <use href="#blade" transform="translate(60 0) rotate(-18 60 260) scale(2.0)"/>
+        <use href="#frond" transform="translate(130 10) rotate(-26 160 260) scale(1.7)"/>
+        <use href="#blade" transform="translate(230 0) rotate(-8 230 260) scale(1.4)"/>
+        <use href="#frond" transform="translate(1340 10) rotate(24 1400 260) scale(1.8)"/>
+        <use href="#blade" transform="translate(1480 0) rotate(14 1480 260) scale(2.0)"/>
+        <use href="#frond" transform="translate(1540 0) rotate(30 1560 260) scale(1.6)"/>
+        <use href="#blade" transform="translate(720 0) rotate(6 720 260) scale(1.1)"/>
+        <use href="#blade" transform="translate(880 0) rotate(-10 880 260) scale(1.0)"/>
+      </g>
+    </svg>
+    <div id="screen-vignette"></div>
+  </div>
+
+  <div id="screen-card">
+    <div class="card-inner">
+      <div class="card-lantern" aria-hidden="true">
+        <svg viewBox="0 0 70 130">
+          <path d="M35 0v26" stroke="#5a3c1e" stroke-width="3"/>
+          <path d="M20 28h30l-3 8H23Z" fill="#e0b56c"/>
+          <rect x="19" y="36" width="32" height="52" rx="11" fill="#ffc878" stroke="#c89650" stroke-width="2.5"/>
+          <ellipse cx="35" cy="62" rx="11" ry="17" fill="rgba(255,244,204,.92)"/>
+          <path d="M35 48c5 7 7 12 7 16a7 7 0 0 1-14 0c0-4 2-9 7-16Z" fill="#fff6d6"/>
+          <path d="M19 88h32l4 9H15Z" fill="#d6a860"/>
+          <path d="M35 97v12" stroke="#7c5527" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        <span class="card-lantern-halo"></span>
+      </div>
+
+      <svg class="card-vine vine-tl" viewBox="0 0 180 150" aria-hidden="true">
+        <path d="M2 2C36 20 66 30 98 28c26-2 50-14 76-26" fill="none" stroke="#3a2a17" stroke-width="4" stroke-linecap="round"/>
+        <g fill="#3f7d4a">
+          <use href="#lfS" transform="translate(34 18) rotate(26) scale(0.62)"/>
+          <use href="#lfS" transform="translate(70 30) rotate(-24) scale(0.56)"/>
+          <use href="#lfS" transform="translate(104 28) rotate(36) scale(0.6)"/>
+          <use href="#lfS" transform="translate(138 18) rotate(-18) scale(0.52)"/>
+        </g>
+        <g fill="#6fae6a" opacity=".8">
+          <use href="#lfS" transform="translate(52 24) rotate(66) scale(0.42)"/>
+          <use href="#lfS" transform="translate(120 26) rotate(78) scale(0.4)"/>
+        </g>
+      </svg>
+      <svg class="card-vine vine-br" viewBox="0 0 180 150" aria-hidden="true">
+        <path d="M178 148C144 130 114 120 82 122c-26 2-50 14-76 26" fill="none" stroke="#3a2a17" stroke-width="4" stroke-linecap="round"/>
+        <g fill="#3f7d4a">
+          <use href="#lfS" transform="translate(146 132) rotate(206) scale(0.62)"/>
+          <use href="#lfS" transform="translate(110 120) rotate(156) scale(0.56)"/>
+          <use href="#lfS" transform="translate(76 122) rotate(144) scale(0.6)"/>
+          <use href="#lfS" transform="translate(42 132) rotate(198) scale(0.52)"/>
+        </g>
+        <g fill="#6fae6a" opacity=".8">
+          <use href="#lfS" transform="translate(128 126) rotate(114) scale(0.42)"/>
+          <use href="#lfS" transform="translate(60 124) rotate(102) scale(0.4)"/>
+        </g>
+      </svg>
+
+      <div class="screen-eyebrow"><span class="eyebrow-dot"></span>A canopy shooter</div>
+      <div id="screen-title">Sugar Glider Tree</div>
+      <div class="title-rule" aria-hidden="true">
+        <span class="rule-line"></span>
+        <svg class="rule-leaf" viewBox="0 0 64 24"><path d="M2 12C14 2 34 1 48 8c-10 2-18 4-24 8 10 0 20 2 26 6-14 3-36 1-48-10Z" fill="#ffcf8a"/><path d="M6 12h40" stroke="#6d4a20" stroke-width="1.2" opacity=".55"/></svg>
+        <span class="rule-line"></span>
+      </div>
+      <div id="screen-body">Glide between the boughs, climb with your claws, and clear the spore drones from the old tree.</div>
+
+      <div id="menu-actions">
+        <button id="menu-play" class="menu-btn primary" type="button">
+          <span class="menu-btn-label">Play Game</span>
+          <span class="menu-btn-glyph" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M5 12h13M12.5 5.5 19 12l-6.5 6.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+        </button>
+        <button id="menu-settings" class="menu-btn ghost" type="button">
+          <span class="menu-btn-label">Settings</span>
+          <span class="menu-btn-glyph gear" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z" stroke="currentColor" stroke-width="1.9"/><path d="M12 2.6v2.6M12 18.8v2.6M2.6 12h2.6M18.8 12h2.6M5.4 5.4l1.8 1.8M16.8 16.8l1.8 1.8M18.6 5.4l-1.8 1.8M7.2 16.8l-1.8 1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </span>
+        </button>
+      </div>
+
+      <div id="screen-action"></div>
+
+      <div id="win-emblem" aria-hidden="true">
+        <svg viewBox="0 0 180 120">
+          <defs>
+            <radialGradient id="gWin" cx=".5" cy=".5" r=".5"><stop stop-color="#fff2c2"/><stop offset=".5" stop-color="#ffb45e"/><stop offset="1" stop-color="#c86a2a" stop-opacity="0"/></radialGradient>
+          </defs>
+          <circle cx="90" cy="58" r="48" fill="url(#gWin)" opacity=".55"/>
+          <path d="M90 10c-18 12-26 28-26 46 0 16 9 30 26 42 17-12 26-26 26-42 0-18-8-34-26-46Z" fill="#1a4028" stroke="#ffcf8a" stroke-width="2"/>
+          <path d="M90 22c-4 12-6 24-6 36 0 12 2 23 6 34 4-11 6-22 6-34 0-12-2-24-6-36Z" fill="#ffd08a" opacity=".9"/>
+          <g fill="#3f7d4a" stroke="#ffcf8a" stroke-width="1.2">
+            <use href="#lfS" transform="translate(38 44) rotate(160) scale(0.9)"/>
+            <use href="#lfS" transform="translate(142 44) rotate(20) scale(0.9)"/>
+            <use href="#lfS" transform="translate(50 82) rotate(130) scale(0.8)"/>
+            <use href="#lfS" transform="translate(130 82) rotate(50) scale(0.8)"/>
+          </g>
+          <g fill="#ffe2a8"><circle cx="44" cy="24" r="2.4"/><circle cx="140" cy="26" r="2"/><circle cx="152" cy="70" r="1.8"/><circle cx="28" cy="66" r="1.6"/></g>
+        </svg>
+      </div>
+
+      <div id="menu-extra">
+        <div class="extra-head"><span class="extra-title">Field guide</span><span class="extra-hint">Keys</span></div>
+        <div id="screen-controls">
+          <div class="ctrl"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span></div>
+          <div class="ctrl"><span class="keys"><kbd>Mouse</kbd></span><span>Look</span></div>
+          <div class="ctrl"><span class="keys"><kbd>Shift</kbd></span><span>Sprint (all fours)</span></div>
+          <div class="ctrl"><span class="keys"><kbd>Space</kbd></span><span>Jump · hold to glide</span></div>
+          <div class="ctrl"><span class="keys"><kbd>E</kbd></span><span>Grab / climb</span></div>
+          <div class="ctrl"><span class="keys"><kbd>Left click</kbd></span><span>Shoot</span></div>
+          <div class="ctrl"><span class="keys"><kbd>Right click</kbd></span><span>Aim</span></div>
+          <div class="ctrl"><span class="keys"><kbd>R</kbd></span><span>Reload</span></div>
+          <div class="ctrl"><span class="keys"><kbd>1</kbd><kbd>2</kbd></span><span>Pistol / SMG</span></div>
+          <div class="ctrl"><span class="keys"><kbd>Enter</kbd></span><span>Restart after a win</span></div>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- settings panel (slides over the menu card) -->
   <div id="settings-panel" role="dialog" aria-label="Settings" aria-hidden="true">
-    <div class="settings-head">
-      <div class="screen-eyebrow">Tune your glide</div>
-      <div class="settings-title">Settings</div>
-    </div>
-
-    <div class="settings-body">
-      <div class="set-row">
-        <label for="set-sensitivity">Mouse sensitivity</label>
-        <div class="set-control">
-          <input id="set-sensitivity" type="range" min="0.3" max="2.5" step="0.05" value="1" />
-          <output id="set-sensitivity-val" for="set-sensitivity">1.00×</output>
-        </div>
+    <div class="settings-frame">
+      <div class="settings-head">
+        <div class="screen-eyebrow"><span class="eyebrow-dot"></span>Tune your glide</div>
+        <div class="settings-title">Settings</div>
       </div>
 
-      <div class="set-row">
-        <label for="set-invert">Invert Y axis</label>
-        <div class="set-control">
-          <label class="switch"><input id="set-invert" type="checkbox" /><span class="switch-track"><span class="switch-knob"></span></span></label>
-        </div>
-      </div>
-
-      <div class="set-divider"><span>Audio</span></div>
-
-      <div class="set-row">
-        <label for="set-master">Master volume</label>
-        <div class="set-control">
-          <input id="set-master" type="range" min="0" max="1" step="0.01" value="0.7" />
-          <output id="set-master-val" for="set-master">70%</output>
-        </div>
-      </div>
-      <div class="set-row">
-        <label for="set-music">Music volume</label>
-        <div class="set-control">
-          <input id="set-music" type="range" min="0" max="1" step="0.01" value="0.5" />
-          <output id="set-music-val" for="set-music">50%</output>
-        </div>
-      </div>
-      <div class="set-row">
-        <label for="set-sfx">Effects volume</label>
-        <div class="set-control">
-          <input id="set-sfx" type="range" min="0" max="1" step="0.01" value="0.8" />
-          <output id="set-sfx-val" for="set-sfx">80%</output>
-        </div>
-      </div>
-
-      <div class="set-divider"><span>Graphics</span></div>
-
-      <div class="set-row">
-        <label>Quality</label>
-        <div class="set-control">
-          <div class="segmented" role="group" aria-label="Graphics quality">
-            <button type="button" class="seg-btn" data-quality="low" aria-pressed="false">Low</button>
-            <button type="button" class="seg-btn" data-quality="medium" aria-pressed="false">Medium</button>
-            <button type="button" class="seg-btn active" data-quality="high" aria-pressed="true">High</button>
+      <div class="settings-body">
+        <div class="set-divider"><span>Controls</span></div>
+        <div class="set-row">
+          <label for="set-sensitivity">Mouse sensitivity</label>
+          <div class="set-control">
+            <input id="set-sensitivity" type="range" min="0.3" max="2.5" step="0.05" value="1" />
+            <output id="set-sensitivity-val" for="set-sensitivity">1.00×</output>
           </div>
         </div>
-      </div>
-      <div class="set-note">Low turns shadows and glow effects down for slower machines. High keeps the full dawn look.</div>
-    </div>
 
-    <div class="settings-foot">
-      <button id="settings-reset" class="menu-btn ghost small" type="button">Reset defaults</button>
-      <button id="settings-back" class="menu-btn primary small" type="button">Back</button>
+        <div class="set-row">
+          <label for="set-invert">Invert Y axis</label>
+          <div class="set-control">
+            <label class="switch"><input id="set-invert" type="checkbox" /><span class="switch-track"><span class="switch-knob"></span></span></label>
+          </div>
+        </div>
+
+        <div class="set-divider"><span>Audio</span></div>
+
+        <div class="set-row">
+          <label for="set-master">Master volume</label>
+          <div class="set-control">
+            <input id="set-master" type="range" min="0" max="1" step="0.01" value="0.7" />
+            <output id="set-master-val" for="set-master">70%</output>
+          </div>
+        </div>
+        <div class="set-row">
+          <label for="set-music">Music volume</label>
+          <div class="set-control">
+            <input id="set-music" type="range" min="0" max="1" step="0.01" value="0.5" />
+            <output id="set-music-val" for="set-music">50%</output>
+          </div>
+        </div>
+        <div class="set-row">
+          <label for="set-sfx">Effects volume</label>
+          <div class="set-control">
+            <input id="set-sfx" type="range" min="0" max="1" step="0.01" value="0.8" />
+            <output id="set-sfx-val" for="set-sfx">80%</output>
+          </div>
+        </div>
+
+        <div class="set-divider"><span>Graphics</span></div>
+
+        <div class="set-row">
+          <label>Quality</label>
+          <div class="set-control">
+            <div class="segmented" role="group" aria-label="Graphics quality">
+              <button type="button" class="seg-btn" data-quality="low" aria-pressed="false">Low</button>
+              <button type="button" class="seg-btn" data-quality="medium" aria-pressed="false">Medium</button>
+              <button type="button" class="seg-btn active" data-quality="high" aria-pressed="true">High</button>
+            </div>
+          </div>
+        </div>
+        <div class="set-note">Low turns shadows and glow effects down for slower machines. High keeps the full twilight look.</div>
+      </div>
+
+      <div class="settings-foot">
+        <button id="settings-reset" class="menu-btn ghost small" type="button">Reset defaults</button>
+        <div class="foot-right">
+          <span class="esc-hint"><kbd>Esc</kbd> close</span>
+          <button id="settings-back" class="menu-btn primary small" type="button">Back</button>
+        </div>
+      </div>
     </div>
   </div>
 </div>
