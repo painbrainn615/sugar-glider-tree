@@ -15,8 +15,30 @@
  * the animator keep working.
  */
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Builder, TRS, taperTop, ellipsoid, capsule, tuft } from './geometry.js';
 import { makeFurTextureSet, makeMembraneTextures } from './textures.js';
+
+// ------------------------------------------------------------------ rigged GLB character
+// Set USE_RIGGED_GLB = false to force the old code-built character (procedural animation).
+// If the GLB fails to load at runtime, the game automatically stays on the old character.
+export const USE_RIGGED_GLB = true;
+// The rigged GLB stands 1.04 units tall with its feet at y = 0 and faces +Z (same as the game's forward).
+const GLB_MODEL_HEIGHT = 1.04;
+// Visual height of the in-game character (matches the old code-built glider).
+export const CHARACTER_HEIGHT = 1.0;
+const GLB_FORWARD_YAW = 0; // GLB faces +Z, the game forward is +Z
+const GUN_BONE_NAMES = ['handR', 'hand.R', 'hand_R'];
+const GUN_GRIP_OFFSET_Y = 0.05; // palm / grip point along hand.R's local +Y (bone) axis
+
+/** URL of the rigged GLB. Bundled builds inline it as a data: URI; dev servers use the relative asset URL. */
+async function resolveGlbUrl() {
+  try {
+    const mod = await import('../../assets/models/sugar-glider-rigged.glb');
+    if (mod && mod.default) return mod.default;
+  } catch (e) { /* raw ES-module mode: fall back to the relative asset URL */ }
+  return new URL('../../assets/models/sugar-glider-rigged.glb', import.meta.url).href;
+}
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _q = new THREE.Quaternion();
@@ -521,6 +543,9 @@ export function createCharacter(scene) {
     baseHipsY: 0.44,
     weaponKind: 'pistol',
     muzzleRef: null,
+    usingGLB: false,
+    glb: null,
+    glbError: null,
     updateMembranes,
     setVisible(v) { root.visible = !!v; },
     getMuzzleWorld(out) {
@@ -548,5 +573,94 @@ export function createCharacter(scene) {
   };
 
   scene.add(root);
+
+  // ------------------------------------------------------------------ rigged GLB model
+  // Loads asynchronously. Until it is ready (or if it fails) the old code-built glider is shown.
+  if (USE_RIGGED_GLB) {
+    const legacyParts = [hips, membranes.L, membranes.R];
+    resolveGlbUrl()
+      .then((rawUrl) => new Promise((resolve, reject) => {
+        const loader = new GLTFLoader();
+        // Some bundlers keep a "./" in front of an inlined data: URI; strip it.
+        let url = rawUrl;
+        while (url.startsWith('./')) url = url.slice(2);
+        if (url.indexOf('data:') === 0) {
+          // Inlined build: decode the data: URI ourselves and parse the GLB buffer.
+          // (GLTFLoader.load() mangles data: URIs when it derives a base path for resources.)
+          const bin = atob(url.slice(url.indexOf(',') + 1));
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          // On file:// pages fetch(blob:) fails, which breaks GLTFLoader's default
+          // ImageBitmapLoader for embedded textures. Hide createImageBitmap only while
+          // the parser is created so it uses the <img> TextureLoader path instead.
+          const cib = window.createImageBitmap;
+          try {
+            window.createImageBitmap = undefined;
+            loader.parse(bytes.buffer, '', resolve, (err) => reject(err || new Error('GLTFLoader parse failed')));
+          } finally {
+            window.createImageBitmap = cib;
+          }
+        } else {
+          loader.load(url, resolve, undefined, (err) => reject(err || new Error('GLTFLoader failed')));
+        }
+      }))
+      .then((gltf) => {
+        const model = gltf.scene;
+        const holder = new THREE.Group();
+        holder.name = 'GliderGLB';
+        holder.scale.setScalar(CHARACTER_HEIGHT / GLB_MODEL_HEIGHT);
+        holder.rotation.y = GLB_FORWARD_YAW;
+        holder.add(model);
+        model.traverse((o) => {
+          if (o.isMesh || o.isSkinnedMesh) {
+            o.castShadow = true;
+            o.receiveShadow = true;
+            o.frustumCulled = false; // skinned bounds move with the clips
+          }
+        });
+
+        // Move the gun mount from the old hand to the rigged model's hand.R bone.
+        let handR = null;
+        for (const n of GUN_BONE_NAMES) {
+          handR = model.getObjectByName(n);
+          if (handR) break;
+        }
+        if (handR) {
+          handR.add(gunMount);
+          // Gun forward is +Z; the hand bone's +Y runs along the fingers (barrel in Aim).
+          gunMount.position.set(0, GUN_GRIP_OFFSET_Y, 0);
+          gunMount.rotation.set(-Math.PI / 2, 0, 0);
+        } else {
+          console.warn('[SugarGlider] hand.R bone not found in the rigged GLB; gun mount kept on the root.');
+          root.add(gunMount);
+          gunMount.position.set(0.2, 0.55, 0.35);
+          gunMount.rotation.set(0, 0, 0);
+        }
+
+        // Swap: show the rigged model, hide the old code-built one.
+        root.add(holder);
+        for (const o of legacyParts) o.visible = false;
+
+        const mixer = new THREE.AnimationMixer(model);
+        const actions = {};
+        const durations = {};
+        for (const clip of gltf.animations) {
+          actions[clip.name] = mixer.clipAction(clip);
+          durations[clip.name] = clip.duration;
+        }
+        character.glb = {
+          holder, model, mixer, actions, durations, handR,
+          clipNames: gltf.animations.map((c) => c.name),
+          scale: CHARACTER_HEIGHT / GLB_MODEL_HEIGHT,
+        };
+        character.usingGLB = true;
+        root.updateMatrixWorld(true);
+      })
+      .catch((err) => {
+        character.glbError = err;
+        console.warn('[SugarGlider] Rigged GLB failed to load; using the built-in fallback character.', err);
+      });
+  }
+
   return character;
 }
