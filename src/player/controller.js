@@ -56,7 +56,7 @@ export class PlayerController {
     // shared state object returned by update() and read by animator / combat / HUD
     this.state = {
       position: this.pos, velocity: this.vel, yaw: this.yaw, mode: 'idle', speed: 0, vy: 0,
-      grounded: true, gliding: false, climbing: false, sprinting: false, sprintBlend: 0,
+      grounded: true, gliding: false, climbing: false, climbSpeed: 0, sprinting: false, sprintBlend: 0,
       aiming: false, shooting: false, health: 100, maxHealth: 100, glide: 1, hurt: 0, dead: false,
     };
 
@@ -66,6 +66,7 @@ export class PlayerController {
     this.climbing = false;
     this.sprinting = false;
     this.sprintBlend = 0;
+    this.climbSpeed = 0;
     this.aiming = false;
     this.onSurface = 'branch';
     this.onSurfaceIndex = 0;
@@ -230,6 +231,7 @@ export class PlayerController {
   releaseClimb(vx, vy, vz) {
     this.climbing = false;
     this.climbMode = null;
+    this.climbSpeed = 0;
     this.grounded = false;
     this.gliding = false;
     this.vel.set(vx, vy, vz);
@@ -242,12 +244,18 @@ export class PlayerController {
     const w = this.world, c = this.climb, out = this.mantleOut;
 
     if (this.climbMode === 'trunk') {
+      const prevY = c.y;
+      const prevAngle = c.angle;
       c.y += iz * CLIMB_SPEED * dt;
       const topLimit = w.crownY - 1.02;
       c.y = clamp(c.y, 0.12, topLimit);
       const r = this.trunkClimbRadius(c.angle, clamp(c.y, 0, w.trunkTop)) + 0.3;
       const angSpeed = 2.7 / Math.max(1.5, r);
       c.angle += ix * angSpeed * dt;
+      // actual surface speed (vertical + around the trunk) feeds the climb clip timeScale
+      if (dt > 0) {
+        this.climbSpeed = Math.hypot((c.y - prevY) / dt, Math.abs(c.angle - prevAngle) * r / dt);
+      }
       this.pos.set(Math.sin(c.angle) * r, c.y, Math.cos(c.angle) * r);
       this.yaw = dampAngle(this.yaw, c.angle + Math.PI, 14, dt);
       this.vel.set(0, 0, 0);
@@ -287,6 +295,7 @@ export class PlayerController {
       }
     }
     c.climbN += iz * 2.5 * dt;
+    if (dt > 0) this.climbSpeed = Math.hypot(iz * 2.5, ix * 1.9);
     if (c.climbN >= 1.04) {
       // pull up and mantle over the ledge
       this.startMantle(c.cx + c.nx * 0.3, c.topY, c.cz + c.nz * 0.3, Math.atan2(c.dirx, c.dirz), 0.36, 0.32);
@@ -373,6 +382,7 @@ export class PlayerController {
     // -------- mantle transition (climb over a ledge)
     if (this.mantle.active) {
       const m = this.mantle;
+      this.climbSpeed = 0;
       m.t += dt / m.dur;
       const k = Math.min(1, m.t);
       const e = k * k * (3 - 2 * k);
@@ -672,6 +682,7 @@ export class PlayerController {
     s.grounded = this.grounded;
     s.gliding = this.gliding;
     s.climbing = this.climbing;
+    s.climbSpeed = this.climbing ? this.climbSpeed : 0;
     s.sprinting = this.sprinting && this.grounded;
     s.sprintBlend = this.sprintBlend;
     s.aiming = this.aiming;
