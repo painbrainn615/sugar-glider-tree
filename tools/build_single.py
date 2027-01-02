@@ -176,8 +176,8 @@ export default [{{
     # esbuild CLI accepts --alias:three=... and --node-paths; plugin via --plugin requires JS API.
     # Use the JS API to combine plugin + alias cleanly.
     driver = f"""
-import esbuild from {json.dumps((nm / 'esbuild' / 'lib' / 'main.js').as_posix())};
-import plugin from {json.dumps(plugin_file.as_posix())};
+import esbuild from {json.dumps((nm / 'esbuild' / 'lib' / 'main.js').as_uri())};
+import plugin from {json.dumps(plugin_file.as_uri())};
 const cfg = {{
   entryPoints: [{json.dumps(entry)}],
   bundle: true,
@@ -238,7 +238,7 @@ try {{
         if p_ in js_files:
             continue
         rel = p_.relative_to(tmp_out).as_posix()
-        candidates = [rel, p_.name, "./" + rel]
+        candidates = ["./" + rel, rel, p_.name]
         uri = None
         for cand in candidates:
             if cand in js:
@@ -246,6 +246,8 @@ try {{
                     mime = MIME.get(p_.suffix.lower(), "application/octet-stream")
                     uri = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
                 js = js.replace(cand, uri)
+    # esbuild's file loader emits "./assets/..."; make sure no "data:" URI keeps a "./" prefix.
+    js = js.replace('"' + './data:', '"' + 'data:').replace("'" + './data:', "'" + 'data:')
     return js
 
 
