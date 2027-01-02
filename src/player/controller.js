@@ -27,6 +27,9 @@ const CLIMB_SPEED = 3.2;
 const MOUSE_SENS = 0.0022;
 const TRUNK_CLEAR = 0.4;
 const HARD_LANDING = 11.5;
+const PLAYER_RADIUS = 0.34;
+const PLAYER_HEIGHT = 1.55;
+const STEP_UP = 0.55;
 
 function dampAngle(a, b, lambda, dt) {
   return a + angleDelta(a, b) * (1 - Math.exp(-lambda * dt));
@@ -157,6 +160,16 @@ export class PlayerController {
     return outDir;
   }
 
+  /** Trunk surface radius at climb angle (atan2(x, z)) and height, matching the rendered geometry. */
+  trunkClimbRadius(angle, y) {
+    const w = this.world;
+    if (w.trunkSurfaceRadius) {
+      // trunk geometry uses theta = atan2(z, x); the climb angle is atan2(x, z)
+      return w.trunkSurfaceRadius(Math.PI / 2 - angle, y);
+    }
+    return w.trunkRadiusAt(clamp(y, 0, w.trunkTop));
+  }
+
   /* ------------------------------------------------------------ climbing */
 
   tryGrab() {
@@ -164,11 +177,12 @@ export class PlayerController {
     // 1) trunk: within reach of the bark surface
     const trTop = w.trunkTop;
     if (this.pos.y < w.crownY - 0.35) {
-      const tr = w.trunkRadiusAt(clamp(this.pos.y, 0, trTop));
+      const angle = Math.atan2(this.pos.x, this.pos.z);
+      const tr = this.trunkClimbRadius(angle, clamp(this.pos.y, 0, trTop));
       const radial = Math.hypot(this.pos.x, this.pos.z);
       if (this.pos.y >= -0.01 && radial < tr + 1.05 && radial > tr - 1.5) {
         const c = this.climb;
-        c.angle = Math.atan2(this.pos.x, this.pos.z);
+        c.angle = angle;
         c.y = clamp(this.pos.y, 0.12, w.crownY - 1.02);
         this.climbing = true;
         this.climbMode = 'trunk';
@@ -177,7 +191,7 @@ export class PlayerController {
         this.sprinting = false;
         this.mantle.active = false;
         this.vel.set(0, 0, 0);
-        const r = w.trunkRadiusAt(clamp(c.y, 0, trTop)) + 0.3;
+        const r = this.trunkClimbRadius(c.angle, c.y) + 0.3;
         this.pos.set(Math.sin(c.angle) * r, c.y, Math.cos(c.angle) * r);
         this.events.grabbed++;
         return true;
@@ -231,8 +245,7 @@ export class PlayerController {
       c.y += iz * CLIMB_SPEED * dt;
       const topLimit = w.crownY - 1.02;
       c.y = clamp(c.y, 0.12, topLimit);
-      const trTop = w.trunkTop;
-      const r = w.trunkRadiusAt(clamp(c.y, 0, trTop)) + 0.3;
+      const r = this.trunkClimbRadius(c.angle, clamp(c.y, 0, w.trunkTop)) + 0.3;
       const angSpeed = 2.7 / Math.max(1.5, r);
       c.angle += ix * angSpeed * dt;
       this.pos.set(Math.sin(c.angle) * r, c.y, Math.cos(c.angle) * r);
@@ -493,8 +506,12 @@ export class PlayerController {
       this.vel.x *= 0.3; this.vel.z *= 0.3;
     }
 
-    // soft trunk collision (do not walk through the bark)
-    if (this.pos.y < this.world.trunkTop - 1.2) {
+    // solid world collision: trunk (with buttress lobes), branches, roots, ledge pads and rocks.
+    // Pushes the player out horizontally and removes the inward velocity so movement slides along.
+    if (this.world.resolvePlayerCollision) {
+      this.world.resolvePlayerCollision(this.pos, this.vel, PLAYER_RADIUS, PLAYER_HEIGHT, STEP_UP);
+    } else if (this.pos.y < this.world.trunkTop - 1.2) {
+      // fallback for an older world object: soft trunk collision
       const trY = clamp(this.pos.y, 0, this.world.trunkTop);
       const minR = this.world.trunkRadiusAt(trY) + TRUNK_CLEAR;
       const r2 = Math.hypot(this.pos.x, this.pos.z);

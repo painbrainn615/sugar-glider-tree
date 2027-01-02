@@ -1,7 +1,8 @@
 /**
- * Procedural canvas textures (owned by Agent A).
- * No external image files: bark, moss, forest floor, leaf clusters and glow sprites
- * are generated once at start-up so PBR materials still get real normal / roughness detail.
+ * Procedural canvas textures (owned by Agent A, world polish round).
+ * No external image files: bark, moss, forest floor, rock, leaf clusters and glow sprites
+ * are generated once at start-up so PBR materials still get real normal / roughness / AO detail.
+ * All textures are tileable and generated in code, so the single-file offline build works.
  */
 import * as THREE from 'three';
 
@@ -49,11 +50,25 @@ export function fbm(x, y, px, py, oct, seed, gain = 0.5) {
   return sum / norm;
 }
 
+/** Ridged fbm: sharp creases, good for bark plates and rock cracks. */
+export function ridgeNoise(x, y, px, py, oct, seed) {
+  let amp = 0.5, sum = 0, norm = 0, fx = x, fy = y, fpx = px, fpy = py;
+  for (let i = 0; i < oct; i++) {
+    const n = vnoise(fx, fy, fpx, fpy, seed + i * 23);
+    const r = 1 - Math.abs(n * 2 - 1);
+    sum += amp * r * r;
+    norm += amp;
+    amp *= 0.5; fx *= 2; fy *= 2; fpx *= 2; fpy *= 2;
+  }
+  return sum / norm;
+}
+
 const sstep = (a, b, x) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 const mix = (a, b, t) => a + (b - a) * t;
+const sat255 = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
 
 function makeCanvas(w, h) {
   const c = document.createElement('canvas');
@@ -96,6 +111,24 @@ function heightToNormalTexture(height, size, strength, anisotropy = TEX.anisotro
   return canvasTexture(canvas, { srgb: false, anisotropy });
 }
 
+/** Build an HTML canvas wrapping a grayscale Float32 height field (for canvas compositing). */
+function heightToCanvas(height, size) {
+  const canvas = makeCanvas(size, size);
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  for (let i = 0; i < size * size; i++) {
+    const v = sat255(height[i] * 255);
+    d[i * 4] = v; d[i * 4 + 1] = v; d[i * 4 + 2] = v; d[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+function grayCanvasTexture(canvas, anisotropy = TEX.anisotropy) {
+  return canvasTexture(canvas, { srgb: false, anisotropy });
+}
+
 /* ------------------------------------------------------------------ bark */
 
 export function makeBarkTextures(size = 1024) {
@@ -105,44 +138,100 @@ export function makeBarkTextures(size = 1024) {
   const colImg = cctx.createImageData(N, N), cd = colImg.data;
   const rCanvas = makeCanvas(N, N), rctx = rCanvas.getContext('2d');
   const rImg = rctx.createImageData(N, N), rd = rImg.data;
+  const aoCanvas = makeCanvas(N, N), actx = aoCanvas.getContext('2d');
+  const aoImg = actx.createImageData(N, N), ad = aoImg.data;
 
   for (let y = 0; y < N; y++) {
     const v = y / N;
     for (let x = 0; x < N; x++) {
       const u = x / N;
-      // Domain-warped vertical furrows (stretched along v).
+      // Domain-warped vertical furrows (stretched along v so the grain follows the trunk).
       const warp = fbm(u * 3, v * 2, 3, 2, 3, 11) - 0.5;
-      const f1 = vnoise(u * 11 + warp * 2.4, v * 1.2, 11, 2, 21);
-      const f2 = vnoise(u * 23 + warp * 3.2, v * 2.0, 23, 2, 37);
-      const ridge = 0.6 * f1 + 0.4 * f2;
-      const plate = sstep(0.34, 0.66, ridge);
+      const longRidge = ridgeNoise(u * 9 + warp * 2.2, v * 2, 9, 2, 2, 21);
+      const f1 = vnoise(u * 11 + warp * 2.6, v * 2, 11, 2, 23);
+      const f2 = vnoise(u * 23 + warp * 3.4, v * 3, 23, 3, 37);
+      const f3 = vnoise(u * 47 + warp * 4.2, v * 6, 47, 6, 53);
+      const ridge = 0.46 * f1 + 0.26 * f2 + 0.12 * f3 + 0.16 * longRidge;
+      const plate = sstep(0.34, 0.64, ridge);
+      // Deep fissures between the bark plates (dark, low).
+      const fissN = vnoise(u * 13 + warp * 2.1, v * 2, 13, 2, 71);
+      const fissure = 1 - sstep(0.0, 0.075, Math.abs(fissN - 0.5));
       // Thin cross cracks break the plates into segments.
-      const crackN = vnoise(u * 6 + warp * 1.6, v * 13, 6, 13, 53);
-      const crack = 1 - sstep(0.0, 0.022, Math.abs(crackN - 0.5));
-      const fine = fbm(u * 40, v * 16, 40, 16, 3, 5);
-      const lump = fbm(u * 4, v * 4, 4, 4, 4, 7);
-      let h = 0.54 * plate + 0.22 * fine + 0.24 * lump - crack * 0.08;
-      h = Math.max(0, Math.min(1, h));
+      const crackN = vnoise(u * 6 + warp * 1.6, v * 13, 6, 13, 61);
+      const crack = 1 - sstep(0.0, 0.024, Math.abs(crackN - 0.5));
+      const fine = fbm(u * 52, v * 26, 52, 26, 2, 5);
+      const lump = fbm(u * 4, v * 4, 4, 4, 3, 7);
+      let h = 0.50 * plate + 0.20 * (1 - fissure) + 0.14 * fine + 0.16 * lump - 0.13 * crack;
+      h = h < 0 ? 0 : h > 1 ? 1 : h;
       height[y * N + x] = h;
 
-      const t = sstep(0.12, 0.88, h);
-      let r = mix(34, 104, t), g = mix(23, 72, t), b = mix(17, 50, t);
-      const hl = sstep(0.6, 1.0, t);
-      r = mix(r, 176, hl * 0.75); g = mix(g, 134, hl * 0.75); b = mix(b, 96, hl * 0.75);
+      const t = sstep(0.1, 0.9, h);
+      // Deep brown crevices -> warm mid bark -> sunlit pale ridges.
+      let r = mix(26, 88, t), g = mix(17, 60, t), b = mix(12, 40, t);
+      const hl = sstep(0.58, 0.98, t);
+      r = mix(r, 164, hl * 0.56); g = mix(g, 124, hl * 0.56); b = mix(b, 88, hl * 0.56);
+      // Cool grey-brown undertone variation along the trunk.
+      const tint = fbm(u * 2 + 3, v * 2, 2, 2, 3, 83) - 0.5;
+      r += tint * 26; g += tint * 18; b += tint * 14;
       // Grey-green lichen crust and damp moss in the low-frequency patches.
-      const lichen = sstep(0.56, 0.7, fbm(u * 5, v * 5, 5, 5, 4, 91));
-      const mossy = sstep(0.55, 0.7, fbm(u * 6 + 2, v * 3, 6, 3, 4, 131)) * sstep(0.3, 0.7, fbm(u * 2, v * 6, 2, 6, 3, 173));
-      const ao = (0.68 + 0.32 * t) * (1 - 0.14 * crack);
-      r = mix(r, 150, lichen * 0.5); g = mix(g, 158, lichen * 0.5); b = mix(b, 128, lichen * 0.5);
-      r = mix(r, 66, mossy * 0.55); g = mix(g, 96, mossy * 0.55); b = mix(b, 40, mossy * 0.55);
+      const lichen = sstep(0.54, 0.72, fbm(u * 5, v * 5, 5, 5, 4, 91));
+      const mossy = sstep(0.52, 0.72, fbm(u * 6 + 2, v * 3, 6, 3, 4, 131)) * sstep(0.28, 0.7, fbm(u * 2, v * 6, 2, 6, 3, 173));
+      const ao = Math.max(0.35, Math.min(1, (0.62 + 0.38 * t) * (1 - 0.18 * crack) * (1 - 0.1 * fissure)));
+      r = mix(r, 158, lichen * 0.45); g = mix(g, 166, lichen * 0.45); b = mix(b, 138, lichen * 0.45);
+      r = mix(r, 58, mossy * 0.62); g = mix(g, 92, mossy * 0.62); b = mix(b, 36, mossy * 0.62);
       const o = (y * N + x) * 4;
-      cd[o] = Math.max(0, Math.min(255, r * ao));
-      cd[o + 1] = Math.max(0, Math.min(255, g * ao));
-      cd[o + 2] = Math.max(0, Math.min(255, b * ao));
+      cd[o] = sat255(r * ao);
+      cd[o + 1] = sat255(g * ao);
+      cd[o + 2] = sat255(b * ao);
       cd[o + 3] = 255;
 
-      const rough = Math.max(0.55, Math.min(0.98, 0.93 - 0.16 * t + 0.06 * lichen - 0.08 * mossy + 0.06 * (fine - 0.5)));
+      const rough = Math.max(0.55, Math.min(0.99, 0.9 - 0.15 * t + 0.06 * lichen - 0.05 * mossy + 0.08 * (fine - 0.5) + 0.06 * crack));
       const rb = rough * 255;
+      rd[o] = rb; rd[o + 1] = rb; rd[o + 2] = rb; rd[o + 3] = 255;
+      const ab = ao * 255;
+      ad[o] = ab; ad[o + 1] = ab; ad[o + 2] = ab; ad[o + 3] = 255;
+    }
+  }
+  cctx.putImageData(colImg, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+  actx.putImageData(aoImg, 0, 0);
+  return {
+    map: canvasTexture(colCanvas, { srgb: true }),
+    normalMap: heightToNormalTexture(height, N, 6.5),
+    roughnessMap: canvasTexture(rCanvas, { srgb: false }),
+    aoMap: canvasTexture(aoCanvas, { srgb: false }),
+  };
+}
+
+/* ------------------------------------------------------------------ moss */
+
+export function makeMossTextures(size = 512) {
+  const N = size;
+  const height = new Float32Array(N * N);
+  const colCanvas = makeCanvas(N, N), cctx = colCanvas.getContext('2d');
+  const colImg = cctx.createImageData(N, N), cd = colImg.data;
+  const rCanvas = makeCanvas(N, N), rctx = rCanvas.getContext('2d');
+  const rImg = rctx.createImageData(N, N), rd = rImg.data;
+  for (let y = 0; y < N; y++) {
+    const v = y / N;
+    for (let x = 0; x < N; x++) {
+      const u = x / N;
+      const big = fbm(u * 6, v * 6, 6, 6, 4, 301);
+      const clump = fbm(u * 16 + big * 0.8, v * 16, 16, 16, 3, 311);
+      const fine = fbm(u * 56, v * 56, 56, 56, 2, 317);
+      const h = Math.max(0, Math.min(1, 0.42 * big + 0.36 * clump + 0.22 * fine));
+      height[y * N + x] = h;
+      const t = sstep(0.22, 0.85, h);
+      const dry = sstep(0.58, 0.8, fbm(u * 4 + 1, v * 4, 4, 4, 3, 331));
+      // Deep green shadow -> lush moss green -> yellow-green tips.
+      let r = mix(22, 84, t), g = mix(42, 128, t), b = mix(16, 44, t);
+      const tip = sstep(0.62, 1.0, clump) * t;
+      r = mix(r, 128, tip * 0.45); g = mix(g, 156, tip * 0.45); b = mix(b, 58, tip * 0.45);
+      r = mix(r, 148, dry * 0.42 * t); g = mix(g, 142, dry * 0.42 * t); b = mix(b, 66, dry * 0.42 * t);
+      const o = (y * N + x) * 4;
+      const ao = 0.58 + 0.42 * t;
+      cd[o] = sat255(r * ao); cd[o + 1] = sat255(g * ao); cd[o + 2] = sat255(b * ao); cd[o + 3] = 255;
+      const rb = Math.max(0.72, Math.min(0.99, 0.95 - 0.1 * t + 0.05 * (fine - 0.5))) * 255;
       rd[o] = rb; rd[o + 1] = rb; rd[o + 2] = rb; rd[o + 3] = 255;
     }
   }
@@ -150,45 +239,38 @@ export function makeBarkTextures(size = 1024) {
   rctx.putImageData(rImg, 0, 0);
   return {
     map: canvasTexture(colCanvas, { srgb: true }),
-    normalMap: heightToNormalTexture(height, N, 5.5),
+    normalMap: heightToNormalTexture(height, N, 4.5),
     roughnessMap: canvasTexture(rCanvas, { srgb: false }),
-  };
-}
-
-/* ------------------------------------------------------------------ moss */
-
-export function makeMossTextures(size = 256) {
-  const N = size;
-  const height = new Float32Array(N * N);
-  const colCanvas = makeCanvas(N, N), cctx = colCanvas.getContext('2d');
-  const colImg = cctx.createImageData(N, N), cd = colImg.data;
-  for (let y = 0; y < N; y++) {
-    const v = y / N;
-    for (let x = 0; x < N; x++) {
-      const u = x / N;
-      const big = fbm(u * 6, v * 6, 6, 6, 4, 301);
-      const fine = fbm(u * 32, v * 32, 32, 32, 3, 317);
-      const h = Math.max(0, Math.min(1, 0.6 * big + 0.4 * fine));
-      height[y * N + x] = h;
-      const t = sstep(0.25, 0.85, h);
-      const dry = sstep(0.6, 0.8, fbm(u * 4 + 1, v * 4, 4, 4, 3, 331));
-      let r = mix(34, 102, t), g = mix(60, 138, t), b = mix(24, 56, t);
-      r = mix(r, 142, dry * 0.45 * t); g = mix(g, 148, dry * 0.45 * t); b = mix(b, 66, dry * 0.45 * t);
-      const o = (y * N + x) * 4;
-      const ao = 0.72 + 0.28 * t;
-      cd[o] = r * ao; cd[o + 1] = g * ao; cd[o + 2] = b * ao; cd[o + 3] = 255;
-    }
-  }
-  cctx.putImageData(colImg, 0, 0);
-  return {
-    map: canvasTexture(colCanvas, { srgb: true }),
-    normalMap: heightToNormalTexture(height, N, 4.0),
   };
 }
 
 /* ------------------------------------------------------------ forest floor */
 
-export function makeGroundTextures(size = 512) {
+function drawLitterLeaf(ctx, x, y, len, wid, ang, fill, vein) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.moveTo(-len, 0);
+  ctx.bezierCurveTo(-len * 0.35, -wid, len * 0.45, -wid * 0.9, len, 0);
+  ctx.bezierCurveTo(len * 0.45, wid * 0.9, -len * 0.35, wid, -len, 0);
+  ctx.fill();
+  if (vein) {
+    ctx.strokeStyle = vein;
+    ctx.lineWidth = Math.max(1, len * 0.055);
+    ctx.beginPath(); ctx.moveTo(-len * 0.95, 0); ctx.lineTo(len * 0.9, 0); ctx.stroke();
+    ctx.lineWidth = Math.max(1, len * 0.03);
+    for (let i = -2; i <= 2; i++) {
+      const bx = i * len * 0.3;
+      ctx.beginPath(); ctx.moveTo(bx, 0); ctx.lineTo(bx + len * 0.18, -wid * 0.55); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx, 0); ctx.lineTo(bx + len * 0.18, wid * 0.55); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+export function makeGroundTextures(size = 1024) {
   const N = size;
   const height = new Float32Array(N * N);
   const colCanvas = makeCanvas(N, N), ctx = colCanvas.getContext('2d');
@@ -199,43 +281,29 @@ export function makeGroundTextures(size = 512) {
     for (let x = 0; x < N; x++) {
       const u = x / N;
       const big = fbm(u * 5, v * 5, 5, 5, 4, 401);
-      const fine = fbm(u * 28, v * 28, 28, 28, 3, 409);
-      const h = Math.max(0, Math.min(1, 0.65 * big + 0.35 * fine));
+      const med = fbm(u * 14, v * 14, 14, 14, 3, 409);
+      const fine = fbm(u * 64, v * 64, 64, 64, 2, 419);
+      const h = Math.max(0, Math.min(1, 0.42 * big + 0.34 * med + 0.24 * fine));
       height[y * N + x] = h;
       const t = sstep(0.2, 0.85, h);
-      let r = mix(38, 96, t), g = mix(29, 74, t), b = mix(21, 52, t);
-      const mossy = sstep(0.54, 0.72, fbm(u * 4 + 3, v * 4, 4, 4, 4, 421));
-      r = mix(r, 54, mossy * 0.55); g = mix(g, 84, mossy * 0.55); b = mix(b, 34, mossy * 0.55);
+      // Damp dark soil -> warm loam.
+      let r = mix(24, 78, t), g = mix(17, 56, t), b = mix(11, 34, t);
+      const damp = sstep(0.62, 0.82, fbm(u * 3 + 5, v * 3, 3, 3, 3, 431));
+      r *= 1 - damp * 0.28; g *= 1 - damp * 0.24; b *= 1 - damp * 0.2;
+      const mossy = sstep(0.55, 0.74, fbm(u * 5 + 3, v * 5, 5, 5, 4, 421));
+      r = mix(r, 46, mossy * 0.55); g = mix(g, 74, mossy * 0.55); b = mix(b, 30, mossy * 0.55);
       const o = (y * N + x) * 4;
-      const ao = 0.74 + 0.26 * t;
-      d[o] = r * ao; d[o + 1] = g * ao; d[o + 2] = b * ao; d[o + 3] = 255;
-      rough[y * N + x] = Math.max(0.7, 0.96 - 0.12 * t - 0.06 * mossy);
+      const ao = 0.66 + 0.34 * t;
+      d[o] = sat255(r * ao); d[o + 1] = sat255(g * ao); d[o + 2] = sat255(b * ao); d[o + 3] = 255;
+      rough[y * N + x] = Math.max(0.68, 0.95 - 0.1 * t - 0.05 * mossy - 0.04 * damp);
     }
   }
   ctx.putImageData(img, 0, 0);
 
-  // Scattered leaf litter on top of the soil (tileable: draw wrapped copies near edges).
-  const rnd = seededRandom(4242);
-  const palette = ['#6d4a2a', '#8a5a2b', '#7a3f25', '#a0762f', '#5a4a2c', '#8c6a3a', '#4f5a2a', '#9b5a2a'];
-  for (let i = 0; i < 900; i++) {
-    const px = rnd() * N, py = rnd() * N;
-    const len = 4 + rnd() * 10, wid = len * (0.35 + rnd() * 0.25);
-    const ang = rnd() * Math.PI * 2;
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(ang);
-    ctx.globalAlpha = 0.55 + rnd() * 0.35;
-    ctx.fillStyle = palette[(rnd() * palette.length) | 0];
-    ctx.beginPath();
-    ctx.ellipse(0, 0, len, wid, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(30,20,12,0.35)';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(-len * 0.8, 0); ctx.lineTo(len * 0.8, 0); ctx.stroke();
-    ctx.restore();
-  }
-  ctx.globalAlpha = 1;
-
+  // Height canvas for the leaf litter relief.
+  const hCanvas = heightToCanvas(height, N);
+  const hctx = hCanvas.getContext('2d');
+  hctx.fillStyle = '#000';
   const rCanvas = makeCanvas(N, N), rctx = rCanvas.getContext('2d');
   const rImg = rctx.createImageData(N, N), rd = rImg.data;
   for (let i = 0; i < N * N; i++) {
@@ -243,9 +311,130 @@ export function makeGroundTextures(size = 512) {
     rd[i * 4] = rb; rd[i * 4 + 1] = rb; rd[i * 4 + 2] = rb; rd[i * 4 + 3] = 255;
   }
   rctx.putImageData(rImg, 0, 0);
+
+  // Scattered leaf litter on top of the soil (tileable: draw wrapped copies near edges).
+  const rnd = seededRandom(4242);
+  const palette = ['#6d4a2a', '#8a5a2b', '#7a3f25', '#a0762f', '#5a4a2c', '#8c6a3a', '#4f5a2a', '#9b5a2a', '#b58a45', '#5d3a22', '#7e6a35', '#3f4a26'];
+  const dens = size / 512;
+  const leafCount = Math.round(1150 * dens * dens);
+  for (let i = 0; i < leafCount; i++) {
+    // Cluster the litter a little so some soil shows through between leaf drifts.
+    const px = rnd() * N, py = rnd() * N;
+    const len = (3.6 + rnd() * 8.5) * dens, wid = len * (0.32 + rnd() * 0.26);
+    const ang = rnd() * Math.PI * 2;
+    const fill = palette[(rnd() * palette.length) | 0];
+    const alpha = 0.62 + rnd() * 0.34;
+    const vein = 'rgba(28,18,10,0.42)';
+    const hgt = 120 + rnd() * 115;
+    for (let ox = -N; ox <= N; ox += N) {
+      for (let oy = -N; oy <= N; oy += N) {
+        const x = px + ox, y = py + oy;
+        if (x < -len * 2 || x > N + len * 2 || y < -len * 2 || y > N + len * 2) continue;
+        // Contact shadow then the leaf itself, on colour and on height.
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.5;
+        ctx.fillStyle = '#0b0704';
+        ctx.translate(x + len * 0.16, y + len * 0.18); ctx.rotate(ang);
+        ctx.beginPath(); ctx.ellipse(0, 0, len, wid, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        drawLitterLeaf(ctx, x, y, len, wid, ang, fill, vein);
+        ctx.restore();
+        hctx.save();
+        hctx.globalAlpha = 1;
+        drawLitterLeaf(hctx, x, y, len, wid, ang, `rgb(${hgt | 0},${hgt | 0},${hgt | 0})`, null);
+        hctx.restore();
+        rctx.save();
+        rctx.globalAlpha = 1;
+        drawLitterLeaf(rctx, x, y, len, wid, ang, 'rgb(168,168,168)', null);
+        rctx.restore();
+      }
+    }
+  }
+  // Twigs and a few small pebbles.
+  for (let i = 0; i < 70 * dens; i++) {
+    const px = rnd() * N, py = rnd() * N, len = (9 + rnd() * 22) * dens, ang = rnd() * Math.PI * 2;
+    const w = 1.2 * dens;
+    for (let ox = -N; ox <= N; ox += N) for (let oy = -N; oy <= N; oy += N) {
+      const x = px + ox, y = py + oy;
+      if (x < -len || x > N + len || y < -len || y > N + len) continue;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+      ctx.strokeStyle = 'rgba(52,36,22,0.9)'; ctx.lineWidth = w; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-len * 0.5, 0); ctx.quadraticCurveTo(0, (rnd() - 0.5) * 4 * dens, len * 0.5, 0); ctx.stroke();
+      ctx.restore();
+      hctx.save(); hctx.translate(x, y); hctx.rotate(ang);
+      hctx.strokeStyle = 'rgb(210,210,210)'; hctx.lineWidth = w * 1.2; hctx.beginPath(); hctx.moveTo(-len * 0.5, 0); hctx.lineTo(len * 0.5, 0); hctx.stroke();
+      hctx.restore();
+    }
+  }
+  for (let i = 0; i < 46 * dens; i++) {
+    const px = rnd() * N, py = rnd() * N, rr = (1.5 + rnd() * 4.5) * dens;
+    const g = 120 + rnd() * 55;
+    for (let ox = -N; ox <= N; ox += N) for (let oy = -N; oy <= N; oy += N) {
+      const x = px + ox, y = py + oy;
+      if (x < -rr * 2 || x > N + rr * 2 || y < -rr * 2 || y > N + rr * 2) continue;
+      ctx.save(); ctx.fillStyle = `rgb(${(g * 0.95) | 0},${(g * 0.9) | 0},${(g * 0.82) | 0})`; ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.ellipse(x, y, rr, rr * (0.65 + rnd() * 0.3), rnd() * 3, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      hctx.save(); hctx.fillStyle = 'rgb(235,235,235)'; hctx.beginPath(); hctx.ellipse(x, y, rr, rr * 0.8, 0, 0, Math.PI * 2); hctx.fill(); hctx.restore();
+    }
+  }
+
+  // Height from the composited canvas (soil fbm + raised litter).
+  const hd = hctx.getImageData(0, 0, N, N).data;
+  for (let i = 0; i < N * N; i++) {
+    height[i] = Math.max(height[i] * 0.62, hd[i * 4] / 255);
+  }
   return {
     map: canvasTexture(colCanvas, { srgb: true }),
-    normalMap: heightToNormalTexture(height, N, 3.0),
+    normalMap: heightToNormalTexture(height, N, 4.2),
+    roughnessMap: canvasTexture(rCanvas, { srgb: false }),
+  };
+}
+
+/* ------------------------------------------------------------------ rock */
+
+export function makeRockTextures(size = 512) {
+  const N = size;
+  const height = new Float32Array(N * N);
+  const colCanvas = makeCanvas(N, N), ctx = colCanvas.getContext('2d');
+  const img = ctx.createImageData(N, N), d = img.data;
+  const rCanvas = makeCanvas(N, N), rctx = rCanvas.getContext('2d');
+  const rImg = rctx.createImageData(N, N), rd = rImg.data;
+  for (let y = 0; y < N; y++) {
+    const v = y / N;
+    for (let x = 0; x < N; x++) {
+      const u = x / N;
+      const big = fbm(u * 4, v * 4, 4, 4, 4, 601);
+      const med = fbm(u * 10, v * 10, 10, 10, 3, 613);
+      const fine = fbm(u * 40, v * 40, 40, 40, 2, 619);
+      const crackN = ridgeNoise(u * 5 + big * 0.7, v * 5, 5, 5, 3, 631);
+      const crack = sstep(0.62, 0.9, crackN);
+      const speck = vnoise(u * 96, v * 96, 96, 96, 641);
+      let h = 0.4 * big + 0.28 * med + 0.2 * fine + 0.12 * speck - 0.24 * crack;
+      h = Math.max(0, Math.min(1, h));
+      height[y * N + x] = h;
+      const t = sstep(0.15, 0.85, h);
+      // Cool grey stone with a warm brown cast in the low spots.
+      let r = mix(52, 138, t), g = mix(50, 136, t), b = mix(48, 130, t);
+      const warm = sstep(0.45, 0.75, fbm(u * 3 + 2, v * 3, 3, 3, 3, 653));
+      r = mix(r, 118, warm * 0.35); g = mix(g, 96, warm * 0.35); b = mix(b, 72, warm * 0.35);
+      const lichen = sstep(0.56, 0.74, fbm(u * 7, v * 7, 7, 7, 3, 661));
+      r = mix(r, 158, lichen * 0.5); g = mix(g, 168, lichen * 0.5); b = mix(b, 128, lichen * 0.5);
+      const mossy = sstep(0.6, 0.78, fbm(u * 5 + 4, v * 5, 5, 5, 3, 677)) * sstep(0.3, 0.7, fbm(u * 3, v * 3, 3, 3, 2, 683));
+      r = mix(r, 54, mossy * 0.6); g = mix(g, 86, mossy * 0.6); b = mix(b, 36, mossy * 0.6);
+      const ao = (0.58 + 0.42 * t) * (1 - 0.25 * crack);
+      const o = (y * N + x) * 4;
+      d[o] = sat255(r * ao); d[o + 1] = sat255(g * ao); d[o + 2] = sat255(b * ao); d[o + 3] = 255;
+      const rb = Math.max(0.6, Math.min(0.98, 0.88 - 0.12 * t + 0.08 * (fine - 0.5) + 0.05 * mossy)) * 255;
+      rd[o] = rb; rd[o + 1] = rb; rd[o + 2] = rb; rd[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+  return {
+    map: canvasTexture(colCanvas, { srgb: true }),
+    normalMap: heightToNormalTexture(height, N, 5.0),
     roughnessMap: canvasTexture(rCanvas, { srgb: false }),
   };
 }
@@ -349,3 +538,5 @@ export function makeGlowTexture(size = 64) {
   t.needsUpdate = true;
   return t;
 }
+
+export { grayCanvasTexture };
