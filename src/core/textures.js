@@ -514,13 +514,63 @@ export function makeLeafClusterTexture(size = 512) {
   return canvasTexture(canvas, { srgb: true, repeat: false });
 }
 
-/** Single leaf for falling-leaf particles and ground ferns. */
+/** Single leaf for falling-leaf particles and ground ferns (rich gradient, veins, soft edge). */
 export function makeSingleLeafTexture(size = 128) {
   const canvas = makeCanvas(size, size), ctx = canvas.getContext('2d');
   const rnd = seededRandom(909);
   ctx.clearRect(0, 0, size, size);
-  ctx.translate(size * 0.08, size * 0.5);
-  drawLeaf(ctx, rnd, size * 0.84, size * 0.26, 6, true);
+  const L = size * 0.88, W = size * 0.27, ox = size * 0.06, oy = size * 0.5;
+  // leaf blade with a gentle curl: two bezier edges + a warm-to-deep green gradient
+  const blade = () => {
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.bezierCurveTo(ox + L * 0.2, oy - W * 1.15, ox + L * 0.72, oy - W * 1.05, ox + L, oy - W * 0.08);
+    ctx.bezierCurveTo(ox + L * 0.7, oy + W * 0.95, ox + L * 0.2, oy + W * 1.08, ox, oy);
+    ctx.closePath();
+  };
+  const gr = ctx.createLinearGradient(ox, oy - W, ox + L, oy + W);
+  gr.addColorStop(0, 'rgb(52,86,30)');
+  gr.addColorStop(0.45, 'rgb(104,148,48)');
+  gr.addColorStop(0.8, 'rgb(160,180,74)');
+  gr.addColorStop(1, 'rgb(196,160,70)');
+  blade();
+  ctx.fillStyle = gr;
+  ctx.fill();
+  // faint dark rim for readability at distance
+  ctx.strokeStyle = 'rgba(28,42,16,0.5)';
+  ctx.lineWidth = Math.max(1, size * 0.012);
+  ctx.stroke();
+  // soft sunlit half
+  ctx.save();
+  blade();
+  ctx.clip();
+  const hl = ctx.createLinearGradient(0, oy - W, 0, oy + W * 0.2);
+  hl.addColorStop(0, 'rgba(255,246,190,0.28)');
+  hl.addColorStop(0.6, 'rgba(255,246,190,0.02)');
+  ctx.fillStyle = hl;
+  ctx.fillRect(ox, oy - W * 1.3, L, W * 2.6);
+  ctx.restore();
+  // midrib + side veins
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(224,236,168,0.62)';
+  ctx.lineWidth = Math.max(1, size * 0.024);
+  ctx.beginPath();
+  ctx.moveTo(ox, oy);
+  ctx.quadraticCurveTo(ox + L * 0.48, oy - W * 0.1, ox + L * 0.96, oy - W * 0.07);
+  ctx.stroke();
+  ctx.lineWidth = Math.max(1, size * 0.011);
+  ctx.strokeStyle = 'rgba(214,230,150,0.36)';
+  for (let i = 1; i <= 6; i++) {
+    const t = i / 7;
+    const bx = ox + L * t, bw = W * (1 - Math.abs(t - 0.42) * 1.15) * 0.86;
+    ctx.beginPath(); ctx.moveTo(bx, oy - W * 0.04 * t); ctx.lineTo(bx + L * 0.11, oy - bw); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx, oy - W * 0.04 * t); ctx.lineTo(bx + L * 0.11, oy + bw * 0.92); ctx.stroke();
+  }
+  // tiny stem
+  ctx.strokeStyle = 'rgba(74,56,34,0.9)';
+  ctx.lineWidth = Math.max(1, size * 0.026);
+  ctx.beginPath(); ctx.moveTo(ox - size * 0.05, oy + W * 0.06); ctx.lineTo(ox, oy); ctx.stroke();
+  void rnd;
   return canvasTexture(canvas, { srgb: true, repeat: false });
 }
 

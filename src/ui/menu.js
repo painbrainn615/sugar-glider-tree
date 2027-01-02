@@ -112,17 +112,29 @@ export class Menu {
       });
     }
 
+    const fill = (input) => {
+      if (!input) return;
+      const min = Number(input.min || 0);
+      const max = Number(input.max || 1);
+      const v = Number(input.value);
+      const pct = max > min ? ((v - min) / (max - min)) * 100 : 0;
+      input.style.setProperty('--p', Math.max(0, Math.min(100, pct)).toFixed(1) + '%');
+    };
+    this._fill = fill;
+
     const bindRange = (input, key, valEl, fmt) => {
       if (!input) return;
       const apply = () => {
         this.settings[key] = num(input.value, Number(input.min || 0), Number(input.max || 1), DEFAULT_SETTINGS[key]);
         if (valEl) valEl.textContent = fmt(this.settings[key]);
+        fill(input);
         this._commit();
       };
       input.addEventListener('input', (e) => {
         e.stopPropagation();
         apply();
       });
+      input.addEventListener('change', () => fill(input));
       input.addEventListener('click', (e) => e.stopPropagation());
     };
     bindRange(this.el.sens, 'sensitivity', this.el.sensVal, (v) => v.toFixed(2) + '×');
@@ -194,6 +206,12 @@ export class Menu {
     if (this.el.musicVal) this.el.musicVal.textContent = Math.round(s.music * 100) + '%';
     if (this.el.sfxVal) this.el.sfxVal.textContent = Math.round(s.sfx * 100) + '%';
     if (this.el.invert) this.el.invert.checked = !!s.invertY;
+    if (this._fill) {
+      this._fill(this.el.sens);
+      this._fill(this.el.master);
+      this._fill(this.el.music);
+      this._fill(this.el.sfx);
+    }
     for (const btn of this.el.qualityBtns) {
       const on = btn.getAttribute('data-quality') === s.quality;
       btn.classList.toggle('active', on);

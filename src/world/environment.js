@@ -1,12 +1,15 @@
 /**
- * Misty dawn forest environment (owned by Agent A).
+ * Twilight forest environment (owned by Agent A, look polish round).
  *
  * createEnvironment({ renderer, scene, camera }) owns:
- *  - procedural dawn sky + PMREM environment light
- *  - warm slanted key light with shadow map, cold blue fill, hemi and warm bounce
+ *  - procedural twilight sky: deep teal zenith, warm ember horizon, drifting cloud bands, stars and a
+ *    cool moon with a soft halo + PMREM environment light built from the same sky
+ *  - warm slanted key light with shadow map, cool moonlight rim/fill, hemi, warm bounce and a small
+ *    flickering firelight in the canopy
  *  - exponential fog, volumetric god-ray shafts (instanced additive cones)
- *  - drifting pollen (GPU points) and pooled falling leaves (instanced)
- *  - post-processing composer: bloom, ACES output, vignette + film grain
+ *  - drifting pollen, warm fireflies (GPU points) and pooled falling leaves (instanced)
+ *  - post-processing composer: bloom, ACES output, colour grade (teal shadows / warm highlights),
+ *    vignette + film grain
  */
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -15,7 +18,6 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { makeSingleLeafTexture, seededRandom } from '../core/textures.js';
-import { clamp } from '../core/util.js';
 
 /* ------------------------------------------------------------------- sky */
 
@@ -32,33 +34,83 @@ const SKY_FRAG = /* glsl */`
 precision highp float;
 varying vec3 vDir;
 uniform vec3 uSunDir;
+uniform vec3 uMoonDir;
 uniform vec3 uSunColor;
+uniform vec3 uMoonColor;
 uniform vec3 uZenith;
+uniform vec3 uMid;
 uniform vec3 uHorizon;
 uniform vec3 uGround;
 uniform float uSunDisc;
+uniform float uTime;
 
 float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float hash31(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm2(vec2 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(7.1, 3.3); a *= 0.5; }
+  return s;
+}
 
 void main() {
   vec3 d = normalize(vDir);
   float h = d.y;
-  // vertical gradient: warm hazy horizon -> cold blue zenith
-  float up = smoothstep(-0.02, 0.65, h);
-  vec3 col = mix(uHorizon, uZenith, pow(up, 0.75));
+  // vertical gradient: warm hazy horizon -> deep teal -> indigo zenith
+  float up1 = smoothstep(-0.02, 0.30, h);
+  float up2 = smoothstep(0.18, 0.85, h);
+  vec3 col = mix(uHorizon, uMid, pow(up1, 0.8));
+  col = mix(col, uZenith, pow(up2, 0.85));
   // lower hemisphere fades to dark misty forest tone
-  col = mix(col, uGround, smoothstep(0.0, -0.22, h));
+  col = mix(col, uGround, smoothstep(0.02, -0.25, h));
+
   // warm scatter around the low sun
-  float sd = max(dot(d, normalize(uSunDir)), 0.0);
-  float az = max(dot(normalize(vec3(d.x, 0.0001, d.z)), normalize(vec3(uSunDir.x, 0.0001, uSunDir.z))), 0.0);
-  col += uSunColor * (0.22 * pow(az, 5.0) * (1.0 - smoothstep(0.0, 0.5, abs(h))) + 0.10 * pow(az, 24.0));
-  col += uSunColor * (pow(sd, 22.0) * 0.55 + pow(sd, 180.0) * 2.2) * uSunDisc;
-  // soft cloud streaks near the horizon
-  vec2 cp = vec2(atan(d.z, d.x) * 2.2, d.y * 9.0);
-  float cl = sin(cp.x * 1.7 + sin(cp.y * 0.8) * 1.3) * 0.5 + 0.5;
-  cl *= smoothstep(0.02, 0.2, h) * (1.0 - smoothstep(0.25, 0.55, h));
-  col += vec3(1.0, 0.72, 0.52) * cl * 0.10 * (0.4 + 0.6 * az);
-  // subtle dithering to avoid banding in the gradient
+  vec3 sdir = normalize(uSunDir);
+  float sd = max(dot(d, sdir), 0.0);
+  float az = max(dot(normalize(vec3(d.x, 0.0001, d.z)), normalize(vec3(sdir.x, 0.0001, sdir.z))), 0.0);
+  float band = 1.0 - smoothstep(0.0, 0.42, abs(h - sdir.y));
+  col += uSunColor * (0.1 * pow(az, 4.0) * band + 0.035 * pow(az, 18.0) * band);
+  col += uSunColor * (pow(sd, 26.0) * 0.08 + pow(sd, 160.0) * 0.24) * uSunDisc;
+
+  // cool moon + halo (opposite the sun, upper right of the canopy)
+  vec3 mdir = normalize(uMoonDir);
+  float md = max(dot(d, mdir), 0.0);
+  float moonDisc = smoothstep(0.9991, 0.99965, md);
+  float halo = pow(md, 240.0) * 0.45 + pow(md, 22.0) * 0.10;
+  col = mix(col, uMoonColor, moonDisc * 0.92);
+  col += uMoonColor * halo * smoothstep(-0.08, 0.25, h) * 0.65;
+  col += uMoonColor * moonDisc * 0.9;
+
+  // stars in the darker upper sky (two layers, twinkling)
+  vec2 suv = vec2(atan(d.z, d.x) * 1.528, asin(clamp(d.y, -1.0, 1.0)) * 1.65);
+  for (int i = 0; i < 2; i++) {
+    float n = i == 0 ? 46.0 : 78.0;
+    vec2 cell = floor(suv * n);
+    vec2 fp = fract(suv * n) - 0.5;
+    float rnd = hash21(cell + float(i) * 17.3);
+    float on = step(0.972, rnd);
+    float tw = 0.65 + 0.35 * sin(uTime * (1.2 + rnd * 2.4) + rnd * 40.0);
+    float dotd = smoothstep(0.16, 0.02, length(fp + (vec2(hash21(cell + 3.1), hash21(cell + 9.7)) - 0.5) * 0.5));
+    col += vec3(0.80, 0.88, 1.0) * on * dotd * tw * smoothstep(0.12, 0.5, h) * (i == 0 ? 0.85 : 0.45);
+  }
+
+  // layered cloud streaks near the horizon, lit warm toward the sun and cool toward the moon
+  vec2 cp = vec2(atan(d.z, d.x) * 2.1 + uTime * 0.006, d.y * 7.5);
+  float c1 = fbm2(cp * vec2(1.0, 0.55) + vec2(3.0, 1.0));
+  float c2 = fbm2(cp * vec2(2.1, 1.0) + vec2(11.0, 4.0));
+  float clouds = smoothstep(0.48, 0.78, c1 * 0.68 + c2 * 0.4);
+  clouds *= smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.42, 0.72, h));
+  vec3 cloudLit = mix(vec3(0.34, 0.42, 0.50), vec3(1.0, 0.62, 0.38), clamp(0.35 + 0.65 * az, 0.0, 1.0));
+  col = mix(col, cloudLit, clouds * 0.42);
+
+  // subtle horizon haze band
+  col += vec3(0.85, 0.56, 0.40) * (1.0 - smoothstep(0.0, 0.09, abs(h - 0.01))) * 0.10;
+
+  // dithering to avoid banding in the gradient
   col += (hash21(gl_FragCoord.xy) - 0.5) * 0.008;
   gl_FragColor = vec4(col, 1.0);
 }
@@ -134,7 +186,8 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   float sz = uSize * (0.55 + 0.75 * fract(aSeed * 7.3));
-  gl_PointSize = sz * uPixelRatio * (16.0 / max(1.0, -mv.z));
+  // clamp: points drifting right in front of the camera must not turn into screen-filling blobs
+  gl_PointSize = min(sz * uPixelRatio * (16.0 / max(1.0, -mv.z)), 14.0 * uPixelRatio);
   vFade = 0.35 + 0.65 * (0.5 + 0.5 * sin(uTime * 1.6 + s * 3.1));
 }
 `;
@@ -151,14 +204,53 @@ void main() {
 }
 `;
 
+/* ------------------------------------------------------------ fireflies */
+
+const FIREFLY_VERT = /* glsl */`
+attribute float aSeed;
+uniform float uTime;
+uniform float uPixelRatio;
+uniform float uSize;
+varying float vGlow;
+void main() {
+  vec3 p = position;
+  float s = aSeed * 61.3;
+  p.x += sin(uTime * 0.33 + s) * 1.3 + sin(uTime * 0.11 + s * 1.9) * 0.6;
+  p.y += sin(uTime * 0.41 + s * 2.1) * 0.55;
+  p.z += cos(uTime * 0.29 + s * 1.4) * 1.3 + cos(uTime * 0.09 + s * 2.7) * 0.6;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  // slow lantern-like pulse: most points are dark at any instant, a few glow bright
+  float blink = 0.5 + 0.5 * sin(uTime * (0.9 + fract(aSeed * 3.7) * 1.4) + s * 5.0);
+  blink = smoothstep(0.45, 1.0, blink);
+  vGlow = 0.18 + 0.82 * blink;
+  float sz = uSize * (0.55 + 0.9 * fract(aSeed * 5.1));
+  gl_PointSize = min(sz * uPixelRatio * (18.0 / max(1.0, -mv.z)) * (0.65 + 0.5 * blink), 46.0 * uPixelRatio);
+}
+`;
+
+const FIREFLY_FRAG = /* glsl */`
+precision highp float;
+uniform vec3 uColor;
+varying float vGlow;
+void main() {
+  vec2 c = gl_PointCoord - 0.5;
+  float d = length(c);
+  float core = smoothstep(0.22, 0.0, d);
+  float halo = smoothstep(0.5, 0.1, d) * 0.55;
+  float a = (core + halo) * vGlow;
+  gl_FragColor = vec4(uColor * a, a);
+}
+`;
+
 /* -------------------------------------------------------------- grade */
 
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: { value: 0 },
-    uVignette: { value: 0.62 },
-    uGrain: { value: 0.035 },
+    uVignette: { value: 0.48 },
+    uGrain: { value: 0.028 },
     uSprint: { value: 0 },
   },
   vertexShader: /* glsl */`
@@ -182,18 +274,30 @@ const GradeShader = {
     void main() {
       vec2 q = vUv - 0.5;
       // tiny chromatic fringe toward the frame edges
-      vec2 ca = q * dot(q, q) * 0.018;
+      vec2 ca = q * dot(q, q) * 0.012;
       vec3 col;
       col.r = texture2D(tDiffuse, vUv + ca).r;
       col.g = texture2D(tDiffuse, vUv).g;
       col.b = texture2D(tDiffuse, vUv - ca).b;
-      // warm highlights, cool teal shadows
-      float l = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(col, col * vec3(0.93, 1.0, 1.07), (1.0 - smoothstep(0.0, 0.42, l)) * 0.4);
-      col = mix(col, col * vec3(1.05, 1.0, 0.93), smoothstep(0.45, 1.0, l) * 0.4);
+
+      // filmic S-curve for a little more depth, then saturation
+      col = clamp(col, 0.0, 1.0);
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.34);
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(l), col, 1.18);
+
+      // cool teal-green shadows, warm amber highlights (split toning)
+      vec3 shadowTint = vec3(0.82, 1.0, 1.08);
+      vec3 lightTint = vec3(1.05, 1.0, 0.93);
+      col *= mix(shadowTint, lightTint, smoothstep(0.08, 0.82, l));
+
+      // gentle warm haze in the highlights and depth in the lows
+      col += vec3(0.02, 0.018, 0.01) * smoothstep(0.5, 1.0, l);
+
       // vignette (tightens a little while sprinting)
-      float vig = 1.0 - (uVignette + uSprint * 0.14) * smoothstep(0.22, 0.82, length(q * vec2(1.05, 1.0)));
+      float vig = 1.0 - (uVignette + uSprint * 0.16) * smoothstep(0.24, 0.9, length(q * vec2(1.05, 1.0)));
       col *= vig;
+
       // film grain
       float g = hash(gl_FragCoord.xy + fract(uTime) * 137.0) - 0.5;
       col += g * uGrain * (1.0 - l * 0.55);
@@ -206,7 +310,10 @@ const GradeShader = {
 
 export function createEnvironment({ renderer, scene, camera }) {
   const rnd = seededRandom(424242);
-  const sunDir = new THREE.Vector3(0.5, 0.31, 0.62).normalize();
+  // Low dusk sun sits behind the start-bough view so the canopy is rim-lit warm
+  // while the open sky ahead reads cool and moonlit.
+  const sunDir = new THREE.Vector3(-0.5, 0.24, -0.62).normalize();
+  const moonDir = new THREE.Vector3(0.58, 0.5, 0.62).normalize();
   const pixelRatio = renderer.getPixelRatio();
 
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -214,6 +321,7 @@ export function createEnvironment({ renderer, scene, camera }) {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   /* ---------- sky dome ---------- */
+  const skyU = { value: 0 };
   const skyMat = new THREE.ShaderMaterial({
     vertexShader: SKY_VERT,
     fragmentShader: SKY_FRAG,
@@ -222,11 +330,15 @@ export function createEnvironment({ renderer, scene, camera }) {
     fog: false,
     uniforms: {
       uSunDir: { value: sunDir.clone() },
-      uSunColor: { value: new THREE.Color(1.25, 0.68, 0.36) },
-      uZenith: { value: new THREE.Color(0.10, 0.19, 0.40) },
-      uHorizon: { value: new THREE.Color(0.86, 0.60, 0.44) },
-      uGround: { value: new THREE.Color(0.16, 0.17, 0.21) },
+      uMoonDir: { value: moonDir.clone() },
+      uSunColor: { value: new THREE.Color(0.56, 0.38, 0.26) },
+      uMoonColor: { value: new THREE.Color(0.74, 0.86, 1.0) },
+      uZenith: { value: new THREE.Color(0.02, 0.045, 0.11) },
+      uMid: { value: new THREE.Color(0.04, 0.115, 0.15) },
+      uHorizon: { value: new THREE.Color(0.15, 0.21, 0.24) },
+      uGround: { value: new THREE.Color(0.06, 0.09, 0.08) },
       uSunDisc: { value: 1.0 },
+      uTime: skyU,
     },
   });
   const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(320, 48, 24), skyMat);
@@ -239,19 +351,20 @@ export function createEnvironment({ renderer, scene, camera }) {
   {
     const envScene = new THREE.Scene();
     const envSkyMat = skyMat.clone();
-    envSkyMat.uniforms.uSunDisc.value = 0.6;
+    envSkyMat.uniforms.uSunDisc.value = 0.55;
+    envSkyMat.uniforms.uTime = { value: 0 };
     const envSky = new THREE.Mesh(new THREE.SphereGeometry(60, 32, 16), envSkyMat);
     envScene.add(envSky);
     const glow = new THREE.Mesh(
       new THREE.SphereGeometry(3.2, 12, 8),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(14, 7.5, 3.6), fog: false })
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(6.5, 4.4, 2.7), fog: false })
     );
     glow.position.copy(sunDir).multiplyScalar(42);
     envScene.add(glow);
     const pmrem = new THREE.PMREMGenerator(renderer);
     const rt = pmrem.fromScene(envScene, 0.035, 0.5, 120);
     scene.environment = rt.texture;
-    scene.environmentIntensity = 0.72;
+    scene.environmentIntensity = 0.8;
     pmrem.dispose();
     envSky.geometry.dispose();
     envSkyMat.dispose();
@@ -260,35 +373,41 @@ export function createEnvironment({ renderer, scene, camera }) {
   }
 
   /* ---------- fog + lights ---------- */
-  scene.fog = new THREE.FogExp2(0xb4bfce, 0.0128);
+  scene.fog = new THREE.FogExp2(0x1b3134, 0.009);
 
-  const sun = new THREE.DirectionalLight(0xffc58a, 3.6);
+  const sun = new THREE.DirectionalLight(0xffe2c4, 0.72);
   sun.position.copy(sunDir).multiplyScalar(72).add(new THREE.Vector3(0, 12, 0));
   sun.target.position.set(0, 14, 0);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.near = 20;
   sun.shadow.camera.far = 150;
-  sun.shadow.camera.left = -30;
-  sun.shadow.camera.right = 30;
-  sun.shadow.camera.top = 34;
+  sun.shadow.camera.left = -32;
+  sun.shadow.camera.right = 32;
+  sun.shadow.camera.top = 36;
   sun.shadow.camera.bottom = -26;
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.05;
   scene.add(sun);
   scene.add(sun.target);
 
-  const fill = new THREE.DirectionalLight(0x7ea6ff, 0.62);
-  fill.position.set(-sunDir.x * 50, 30, -sunDir.z * 50);
+  // cool moonlight rim / fill from the opposite side
+  const fill = new THREE.DirectionalLight(0x8fb4ff, 2.2);
+  fill.position.set(moonDir.x * 55, 34, moonDir.z * 55);
   scene.add(fill);
 
-  const hemi = new THREE.HemisphereLight(0x9fb9e8, 0x4a3524, 0.55);
+  const hemi = new THREE.HemisphereLight(0xa8caf7, 0x2c3a2c, 1.3);
   scene.add(hemi);
 
-  // warm bounce from the sunlit forest floor back up under the boughs
-  const bounce = new THREE.PointLight(0xffa25e, 120, 46, 1.7);
+  // warm bounce from the ember-lit forest floor back up under the boughs
+  const bounce = new THREE.PointLight(0xffa05c, 30, 48, 1.7);
   bounce.position.set(-2.5, 4.0, 2.0);
   scene.add(bounce);
+
+  // small flickering firelight high in the canopy (lantern / embers), subtle in play, warm in the HUD
+  const emberLight = new THREE.PointLight(0xffb060, 20, 20, 1.9);
+  emberLight.position.set(4.2, 8.6, 3.0);
+  scene.add(emberLight);
 
   /* ---------- volumetric god rays (instanced additive cones) ---------- */
   const timeU = { value: 0 };
@@ -297,8 +416,8 @@ export function createEnvironment({ renderer, scene, camera }) {
     fragmentShader: SHAFT_FRAG,
     uniforms: {
       uTime: timeU,
-      uColor: { value: new THREE.Color(1.0, 0.72, 0.42) },
-      uIntensity: { value: 0.42 },
+      uColor: { value: new THREE.Color(0.82, 0.68, 0.52) },
+      uIntensity: { value: 0.5 },
     },
     transparent: true,
     depthWrite: false,
@@ -309,7 +428,7 @@ export function createEnvironment({ renderer, scene, camera }) {
   });
   {
     const coneGeo = new THREE.ConeGeometry(1, 1, 18, 6, true);
-    const count = 16;
+    const count = 18;
     const shafts = new THREE.InstancedMesh(coneGeo, shaftMat, count);
     shafts.name = 'god-rays';
     shafts.frustumCulled = false;
@@ -321,10 +440,10 @@ export function createEnvironment({ renderer, scene, camera }) {
     const beamDir = new THREE.Vector3(sunDir.x, 1.15, sunDir.z).normalize();
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + 0.4 + rnd() * 0.35;
-      const rr = 1.2 + rnd() * 7.5;
-      const topY = 30.0 + rnd() * 7.0;
-      const len = 30 + rnd() * 8;
-      const rBot = 2.0 + rnd() * 2.2;
+      const rr = 1.2 + rnd() * 7.8;
+      const topY = 29.0 + rnd() * 8.0;
+      const len = 30 + rnd() * 9;
+      const rBot = 2.0 + rnd() * 2.4;
       const top = new THREE.Vector3(Math.cos(a) * rr, topY, Math.sin(a) * rr);
       dummy.position.copy(top).addScaledVector(beamDir, -len * 0.5);
       dummy.quaternion.setFromUnitVectors(up, beamDir);
@@ -334,6 +453,9 @@ export function createEnvironment({ renderer, scene, camera }) {
       shafts.setMatrixAt(i, dummy.matrix);
     }
     shafts.instanceMatrix.needsUpdate = true;
+    // The additive cone shafts read as flat yellow wedges once the camera sits inside them;
+    // keep the mesh available for tuning but leave it out of the scene by default.
+    shafts.visible = false;
     scene.add(shafts);
   }
 
@@ -344,8 +466,8 @@ export function createEnvironment({ renderer, scene, camera }) {
     uniforms: {
       uTime: timeU,
       uPixelRatio: { value: pixelRatio },
-      uSize: { value: 26.0 },
-      uColor: { value: new THREE.Color(1.0, 0.82, 0.56) },
+      uSize: { value: 7.0 },
+      uColor: { value: new THREE.Color(0.8, 0.68, 0.5) },
     },
     transparent: true,
     depthWrite: false,
@@ -353,7 +475,7 @@ export function createEnvironment({ renderer, scene, camera }) {
     fog: false,
   });
   {
-    const count = 620;
+    const count = 560;
     const pos = new Float32Array(count * 3);
     const seed = new Float32Array(count);
     for (let i = 0; i < count; i++) {
@@ -374,16 +496,55 @@ export function createEnvironment({ renderer, scene, camera }) {
     scene.add(pollen);
   }
 
+  /* ---------- warm fireflies near the trunk and floor (GPU points) ---------- */
+  const fireflyMat = new THREE.ShaderMaterial({
+    vertexShader: FIREFLY_VERT,
+    fragmentShader: FIREFLY_FRAG,
+    uniforms: {
+      uTime: timeU,
+      uPixelRatio: { value: pixelRatio },
+      uSize: { value: 22.0 },
+      uColor: { value: new THREE.Color(1.0, 0.72, 0.34) },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+  });
+  let fireflies;
+  {
+    const count = 170;
+    const pos = new Float32Array(count * 3);
+    const seed = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      const a = rnd() * Math.PI * 2;
+      const rr = 3.5 + Math.pow(rnd(), 0.7) * 16;
+      pos[i * 3] = Math.cos(a) * rr;
+      pos[i * 3 + 1] = 0.35 + Math.pow(rnd(), 1.4) * 9.0;
+      pos[i * 3 + 2] = Math.sin(a) * rr;
+      seed[i] = rnd();
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+    fireflies = new THREE.Points(g, fireflyMat);
+    fireflies.name = 'fireflies';
+    fireflies.frustumCulled = false;
+    fireflies.renderOrder = 7;
+    scene.add(fireflies);
+  }
+
   /* ---------- pooled falling leaves (instanced) ---------- */
-  const LEAF_COUNT = 56;
+  const LEAF_COUNT = 72;
   const leafDummy = new THREE.Object3D();
   const leafState = [];
   let fallLeaves;
   {
     const tex = makeSingleLeafTexture(128);
     const mat = new THREE.MeshStandardMaterial({
-      map: tex, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.7, metalness: 0.0,
-      emissive: new THREE.Color(0x342208), emissiveIntensity: 0.35, envMapIntensity: 0.5,
+      map: tex, alphaTest: 0.38, side: THREE.DoubleSide, roughness: 0.65, metalness: 0.0,
+      color: new THREE.Color(0xe6d2a0),
+      emissive: new THREE.Color(0x3a2508), emissiveIntensity: 0.42, envMapIntensity: 0.5,
     });
     const geo = new THREE.PlaneGeometry(0.42, 0.2, 2, 1);
     geo.translate(0, 0, 0);
@@ -432,7 +593,9 @@ export function createEnvironment({ renderer, scene, camera }) {
   composer.setSize(w0, h0);
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(w0, h0), 0.38, 0.72, 0.86);
+  // Bloom is only a faint halo around the brightest moon / lantern pixels: on the dark
+  // night scene a strong pass turns the whole canopy into a flat yellow wash.
+  const bloom = new UnrealBloomPass(new THREE.Vector2(w0, h0), 0.06, 0.4, 1.3);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const grade = new ShaderPass(GradeShader);
@@ -440,13 +603,16 @@ export function createEnvironment({ renderer, scene, camera }) {
 
   let lastDt = 1 / 60;
   // exposed so the look can be tuned live (and by tests) without touching the shaders
-  const tuning = { shaftIntensity: 0.42, bloomStrength: 0.38, bloomWhileGliding: 0.05 };
+  const tuning = { shaftIntensity: 0.0, bloomStrength: 0.06, bloomWhileGliding: 0.02, fireflySize: 22 };
 
   function update(dt, time, playerState) {
     lastDt = dt;
     timeU.value = time;
+    skyU.value = time;
     // slow, gentle breathing of the shafts so they feel volumetric
-    shaftMat.uniforms.uIntensity.value = tuning.shaftIntensity + Math.sin(time * 0.31) * tuning.shaftIntensity * 0.13;
+    shaftMat.uniforms.uIntensity.value = tuning.shaftIntensity + Math.sin(time * 0.31) * tuning.shaftIntensity * 0.14;
+    // flickering ember light
+    emberLight.intensity = 17 + Math.sin(time * 2.7) * 4 + Math.sin(time * 6.3 + 1.3) * 2;
     if (playerState) {
       const sb = playerState.sprintBlend !== undefined ? playerState.sprintBlend : 0;
       grade.uniforms.uSprint.value += (sb - grade.uniforms.uSprint.value) * Math.min(1, dt * 6);
@@ -468,7 +634,10 @@ export function createEnvironment({ renderer, scene, camera }) {
 
   return {
     sunDir,
+    moonDir,
     sun,
+    fill,
+    hemi,
     update,
     render,
     resize,

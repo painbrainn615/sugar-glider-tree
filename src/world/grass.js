@@ -88,9 +88,9 @@ function addBladeWind(material, uTime, strength) {
  */
 export function createGrass({ rnd, blocked, count = 12000, clumpCount = 3200, uTime, grassMap }) {
   const palette = [
-    [0.20, 0.34, 0.13], [0.25, 0.41, 0.15], [0.31, 0.47, 0.17],
-    [0.37, 0.50, 0.20], [0.44, 0.52, 0.23], [0.52, 0.52, 0.28],
-    [0.17, 0.29, 0.12],
+    [0.14, 0.28, 0.10], [0.18, 0.35, 0.12], [0.23, 0.42, 0.14],
+    [0.29, 0.48, 0.16], [0.37, 0.51, 0.19], [0.45, 0.49, 0.24],
+    [0.11, 0.23, 0.09],
   ];
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
@@ -102,7 +102,7 @@ export function createGrass({ rnd, blocked, count = 12000, clumpCount = 3200, uT
     roughness: 0.82, metalness: 0.0, envMapIntensity: 0.55,
   });
   // scanned pixels are already sRGB; vertex/instance colours are linear multipliers
-  clumpMat.color.setRGB(0.95, 0.97, 0.9);
+  clumpMat.color.setRGB(0.88, 0.94, 0.84);
   addClumpWind(clumpMat, uTime, 0.075, 'grass-clump');
   const clumpMesh = new THREE.InstancedMesh(clumpGeo, clumpMat, clumpCount);
   clumpMesh.name = 'floor-grass-clumps';
@@ -121,7 +121,7 @@ export function createGrass({ rnd, blocked, count = 12000, clumpCount = 3200, uT
     const cx = Math.cos(a) * rr, cz = Math.sin(a) * rr;
     if (blocked && blocked(cx, cz)) continue;
     const hue = palette[(rnd() * palette.length) | 0];
-    const s = (0.95 + rnd() * 1.05) * (rr < 12 ? 1.08 : 1.0);
+    const s = (1.0 + rnd() * 1.1) * (rr < 12 ? 1.08 : 1.0);
     dummy.position.set(cx, -0.055 + (rnd() - 0.5) * 0.02, cz);
     dummy.rotation.set((rnd() - 0.5) * 0.12, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.12);
     dummy.scale.set(s * (0.9 + rnd() * 0.3), s * (0.85 + rnd() * 0.45), s * (0.9 + rnd() * 0.3));
