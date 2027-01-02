@@ -10,9 +10,34 @@
  * Optional extras: state.shotCount (incremented by CombatSystem on every shot),
  * state.climbSpeed, state.mantling, state.reloading. All are optional and guarded.
  */
+import * as THREE from 'three';
 import { clamp, damp, lerp } from '../core/util.js';
 import { poseIdle, poseWalk, poseSprint, poseJump, poseFall, poseGlide, poseClimb, poseDead } from './poses.js';
 import { EAR_REST } from './model.js';
+
+/**
+ * Rigged GLB state -> clip name table (the one place to edit clip mapping).
+ * Clip names are the ones inside assets/models/sugar-glider-rigged.glb.
+ * "standBiped" is the upright standing pose, which is the Idle clip.
+ */
+export const GLB_CLIP_TABLE = {
+  idle: 'Idle',
+  standBiped: 'Idle',
+  walk: 'Walk',      // walk / run
+  sprint: 'Sprint',
+  jump: 'Jump',
+  fall: 'Fall',
+  glide: 'Glide',
+  climb: 'Climb',
+  land: 'Land',
+  aim: 'Aim',
+  shoot: 'Shoot',
+  reload: 'Reload',
+  flinch: 'Flinch',
+  dead: 'Death',
+};
+// States that play once and hold the last pose (the rest loop).
+const GLB_ONCE = new Set(['jump', 'land', 'shoot', 'reload', 'flinch', 'dead']);
 
 const KEYS = [
   'hips_y', 'hips_z', 'hips_rx', 'hips_ry', 'hips_rz',
@@ -86,6 +111,22 @@ export class SugarGliderAnimator {
 
     this.state = { mode: 'idle', speed: 0, grounded: true, vy: 0, sprintBlend: 0, aiming: false, shooting: false, dead: false };
     this._apply(0, 0);
+
+    // rigged GLB clip playback
+    this.glbBound = false;
+    this.glbActions = null;
+    this.glbDurations = null;
+    this.glbAction = null;
+    this.glbName = '';
+    this.oneShotName = '';
+    this.oneShotUntil = 0;
+    this.gPrevGrounded = true;
+    this.gPrevVy = 0;
+    this.gPrevClimbing = false;
+    this.gPrevHurt = false;
+    this.gPrevReloading = false;
+    this.gPrevShooting = false;
+    this.gLastShotCount = 0;
   }
 
   /** Trigger a recoil kick (also triggered automatically by shooting state). */
@@ -101,6 +142,10 @@ export class SugarGliderAnimator {
   update(dt, state) {
     if (!state) state = this.state;
     this.state = state;
+    if (this.character.usingGLB && this.character.glb) {
+      this._updateClips(dt, state);
+      return;
+    }
     dt = Math.min(Math.max(dt || 0, 0), 0.05);
     this.t += dt;
     const t = this.t;
@@ -243,6 +288,118 @@ export class SugarGliderAnimator {
 
     // ---------------------------------------------------------------- apply
     this._apply(dt, state);
+  }
+
+  // ------------------------------------------------------------------ rigged GLB clip playback
+  _bindGlb(glb) {
+    this.glbActions = glb.actions;
+    this.glbDurations = glb.durations;
+    this.glbAction = null;
+    this.glbName = '';
+    this.oneShotName = '';
+    this.oneShotUntil = 0;
+    this.glbBound = true;
+  }
+
+  _playClip(name, fade, restart) {
+    const actions = this.glbActions;
+    if (!actions) return;
+    const action = actions[GLB_CLIP_TABLE[name]];
+    if (!action) return;
+    if (action === this.glbAction && !restart) return;
+    const once = GLB_ONCE.has(name);
+    const prev = this.glbAction;
+    action.reset();
+    action.enabled = true;
+    action.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
+    action.clampWhenFinished = once;
+    action.setEffectiveTimeScale(1);
+    action.setEffectiveWeight(1);
+    action.play();
+    if (prev && prev !== action) {
+      if (fade > 0) action.crossFadeFrom(prev, fade, false);
+      else prev.stop();
+    }
+    this.glbAction = action;
+    this.glbName = name;
+  }
+
+  _startOneShot(name, fade = 0.08) {
+    const dur = (this.glbDurations && this.glbDurations[GLB_CLIP_TABLE[name]]) || 0.3;
+    this.oneShotName = name;
+    this.oneShotUntil = this.t + dur;
+    this._playClip(name, fade, true);
+  }
+
+  _updateClips(dt, state) {
+    const glb = this.character.glb;
+    if (!this.glbBound || this.glbActions !== glb.actions) this._bindGlb(glb);
+    dt = Math.min(Math.max(dt || 0, 0), 0.05);
+    this.t += dt;
+    const now = this.t;
+
+    const mode = state.mode || 'idle';
+    const grounded = !!state.grounded;
+    const speed = Math.max(0, state.speed || 0);
+    const vy = state.vy || 0;
+    const hurt = !!state.hurt;
+    const dead = !!state.dead || mode === 'dead';
+    const climbing = !!state.climbing || mode === 'climb';
+    const gliding = (!!state.gliding || mode === 'glide') && !grounded && !climbing && !dead;
+    const sprinting = !!state.sprinting || mode === 'sprint';
+    const sprintBlend = clamp(state.sprintBlend !== undefined ? state.sprintBlend : (sprinting ? 1 : 0), 0, 1);
+    const reloading = !!state.reloading && grounded && !dead && !climbing;
+
+    // ------------------------------------------------------------ events -> one-shot clips
+    if (hurt && !this.gPrevHurt && !dead) this._startOneShot('flinch');
+    if (!this.gPrevGrounded && grounded && !this.gPrevClimbing && this.gPrevVy < -2.2 && !dead) {
+      this._startOneShot('land');
+    }
+    if (reloading && !this.gPrevReloading) this._startOneShot('reload', 0.12);
+    const sc = state.shotCount;
+    if (sc !== undefined) {
+      if (sc > this.gLastShotCount && !dead && !climbing) this._startOneShot('shoot');
+      this.gLastShotCount = sc;
+    } else if (state.shooting && !this.gPrevShooting && !dead && !climbing) {
+      this._startOneShot('shoot');
+    }
+    this.gPrevHurt = hurt;
+    this.gPrevGrounded = grounded;
+    this.gPrevVy = vy;
+    this.gPrevClimbing = climbing;
+    this.gPrevReloading = reloading;
+    this.gPrevShooting = !!state.shooting;
+
+    // ------------------------------------------------------------ pick the state
+    const oneShot = this.oneShotName && now < this.oneShotUntil;
+    let want;
+    if (dead) want = 'dead';
+    else if (oneShot && this.oneShotName === 'flinch') want = 'flinch';
+    else if (climbing) want = 'climb';
+    else if (gliding) want = 'glide';
+    else if (!grounded) want = (mode === 'jump' || vy > 0.6) ? 'jump' : 'fall';
+    else if (oneShot && this.oneShotName === 'land') want = 'land';
+    else if (oneShot && this.oneShotName === 'reload') want = 'reload';
+    else if (reloading) want = 'reload';
+    else if (oneShot && this.oneShotName === 'shoot') want = 'shoot';
+    else if (state.aiming) want = 'aim';
+    else if (sprintBlend > 0.5 || sprinting) want = 'sprint';
+    else if (speed > 0.6 || mode === 'walk') want = 'walk';
+    else want = 'idle';
+
+    this._playClip(want, want === 'dead' ? 0.12 : 0.18, false);
+
+    // ------------------------------------------------------------ speed-match loops
+    const act = this.glbAction;
+    if (act) {
+      if (this.glbName === 'walk') act.setEffectiveTimeScale(clamp(speed / 4.2, 0.55, 1.8));
+      else if (this.glbName === 'sprint') act.setEffectiveTimeScale(clamp(speed / 8.0, 0.7, 1.6));
+      else if (this.glbName === 'climb') {
+        const cs = state.climbSpeed !== undefined ? Math.abs(state.climbSpeed) : 1.4;
+        act.setEffectiveTimeScale(clamp(cs / 1.6, 0.6, 1.8));
+      }
+    }
+    glb.mixer.update(dt);
   }
 
   // ------------------------------------------------------------------ rig write
